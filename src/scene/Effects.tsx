@@ -1,0 +1,182 @@
+import { EffectComposer, Bloom } from '@react-three/postprocessing';
+import { Effect, EffectAttribute } from 'postprocessing';
+import { useFrame, useThree } from '@react-three/fiber';
+import { useEffect, useMemo } from 'react';
+import { Uniform, Vector2, Vector4 } from 'three';
+import { finePointer, prefersReducedMotion } from '../scroll';
+
+// Real liquid glass on the WebGL frame (the technique of the glass lens study), in two forms:
+// - four panels under DOM elements (the nav, the contact card, the two copy tiles): inside each rounded rectangle the
+//   scene is bent at the edges (refraction), split slightly by colour (dispersion) and tinted for legibility; the rim is
+//   lit from the top left and, more, from the side the pointer is on, with a fainter back-light opposite; a soft shadow
+//   falls below. The thick panels (tiles and card) also carry a spectral rim at two corners (the Apple Music icon).
+// - the cursor lens: a glass droplet that trails the pointer on springs, magnifies and bends what is behind it,
+//   stretches along fast moves and squashes on a press (desktop mouse only, never under reduced motion).
+const FRAG = /* glsl */`
+uniform vec4 uRect; uniform vec4 uRect2; uniform vec4 uRect3; uniform vec4 uRect4; uniform vec2 uRes; uniform float uTime;
+uniform float uRadius; uniform float uRadius2; uniform float uRadius3; uniform float uRadius4;
+uniform float uOn; uniform float uOn2; uniform float uOn3; uniform float uOn4;
+uniform vec2 uPtr; uniform vec2 uLensC; uniform float uLensR; uniform vec2 uLensDir; uniform float uLensS; uniform float uLensOn;
+float sdRound(vec2 p, vec2 b, float r) { vec2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
+float sdRect(vec2 px, vec4 rect, float radius) { return sdRound(px - (rect.xy + rect.zw * 0.5), rect.zw * 0.5, radius); }
+// The lens: a circle stretched along its direction of travel and narrowed across it (squash and stretch).
+float sdLens(vec2 px) { vec2 d = px - uLensC; float a = dot(d, uLensDir); vec2 perp = d - a * uLensDir; return length(a / uLensS * uLensDir + perp * uLensS) - uLensR; }
+// The music icon's rim colours, in order: orange, warm white, cyan, blue (ping-pong, so there is no seam).
+vec3 spectrum(float x) {
+  float t = 1.0 - abs(fract(x) * 2.0 - 1.0);
+  vec3 a = vec3(1.0, 0.5, 0.16), b = vec3(1.0, 0.93, 0.82), c = vec3(0.3, 0.86, 1.0), d = vec3(0.3, 0.42, 1.0);
+  return t < 0.33 ? mix(a, b, t / 0.33) : t < 0.66 ? mix(b, c, (t - 0.33) / 0.33) : mix(c, d, (t - 0.66) / 0.34);
+}
+// Glass at one pixel, given its signed distance d (negative inside), outward normal n and the shape's centre and size.
+vec3 glass(vec2 uv, vec2 px, float d, vec2 n, vec2 cpx, vec2 hs, float bevel, float amount, float tint, float iri, float mag) {
+  float inset = max(-d, 0.0);
+  float bend = pow(1.0 - clamp(inset / bevel, 0.0, 1.0), 2.2);
+  vec2 disp = n * bend * amount;
+  vec2 dUv = vec2(disp.x / uRes.x, -disp.y / uRes.y);
+  vec2 c = vec2(cpx.x / uRes.x, 1.0 - cpx.y / uRes.y);
+  vec2 base = c + (uv - c) * mag;
+  vec3 col = vec3(texture2D(inputBuffer, base + dUv * 1.3).r, texture2D(inputBuffer, base + dUv).g, texture2D(inputBuffer, base + dUv * 0.7).b);
+  col = mix(col, vec3(0.02, 0.025, 0.03), tint);
+  // Rim light: the fixed top-left key, pulled toward the pointer; a fainter back-light on the opposite edge.
+  vec2 toPtr = uPtr - cpx;
+  vec2 L = normalize(mix(vec2(-0.55, -0.85), toPtr / max(length(toPtr), 1.0), 0.55));
+  float rimBand = 1.0 - smoothstep(0.0, 7.0, inset), hair = 1.0 - smoothstep(0.0, 1.6, inset);
+  col += rimBand * (pow(max(dot(n, L), 0.0), 2.0) * 0.75 + pow(max(dot(n, -L), 0.0), 2.0) * 0.25) + hair * 0.18;
+  col += (1.0 - smoothstep(-hs.y, hs.y * 0.2, px.y - cpx.y)) * 0.035; // a faint sheen on the upper half
+  if (iri > 0.0) {
+    vec2 rel = (px - cpx) / hs;
+    float band = exp(-inset / (bevel * 0.3)); // a thin, bright rim that falls off fast inside
+    float diag = pow(abs(dot(normalize(rel * hs), normalize(hs * vec2(1.0, -1.0)))), 3.0); // top-right and bottom-left only
+    col += spectrum(inset / bevel * 1.6 + atan(rel.y, rel.x) * 0.22 + uTime * 0.03) * band * diag * iri * 2.4;
+  }
+  return col;
+}
+vec2 sdfNormal(vec2 px, vec4 rect, float radius) {
+  return normalize(vec2(sdRect(px + vec2(1.0, 0.0), rect, radius) - sdRect(px - vec2(1.0, 0.0), rect, radius),
+                        sdRect(px + vec2(0.0, 1.0), rect, radius) - sdRect(px - vec2(0.0, 1.0), rect, radius)) + 1e-5);
+}
+vec4 panel(vec4 color, vec2 uv, vec2 px, vec4 rect, float radius, float on, float bevel, float amount, float tint, float iri, float shadow) {
+  if (on < 0.01) return color;
+  float ds = sdRect(px - vec2(0.0, 18.0), rect, radius);
+  color.rgb *= 1.0 - (1.0 - smoothstep(-10.0, 46.0, ds)) * shadow * on; // soft shadow, offset down
+  float d = sdRect(px, rect, radius);
+  if (d > 1.0) return color;
+  vec3 g = glass(uv, px, d, sdfNormal(px, rect, radius), rect.xy + rect.zw * 0.5, rect.zw * 0.5, bevel, amount, tint, iri, 0.96);
+  return vec4(mix(color.rgb, g, (1.0 - smoothstep(-0.5, 0.5, d)) * on), color.a);
+}
+void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
+  vec2 px = vec2(uv.x * uRes.x, (1.0 - uv.y) * uRes.y);
+  vec4 c = panel(inputColor, uv, px, uRect, uRadius, uOn, 20.0, 26.0, 0.38, 0.0, 0.0);
+  c = panel(c, uv, px, uRect2, uRadius2, uOn2, 34.0, 40.0, 0.3, 0.75, 0.35);
+  c = panel(c, uv, px, uRect3, uRadius3, uOn3, 40.0, 50.0, 0.3, 0.9, 0.45);
+  c = panel(c, uv, px, uRect4, uRadius4, uOn4, 40.0, 50.0, 0.3, 0.9, 0.45);
+  if (uLensOn > 0.01) {
+    float ds = sdLens(px - vec2(0.0, 8.0));
+    c.rgb *= 1.0 - (1.0 - smoothstep(-6.0, 22.0, ds)) * 0.3 * uLensOn;
+    float d = sdLens(px);
+    if (d < 1.0) {
+      vec2 n = normalize(vec2(sdLens(px + vec2(1.0, 0.0)) - sdLens(px - vec2(1.0, 0.0)), sdLens(px + vec2(0.0, 1.0)) - sdLens(px - vec2(0.0, 1.0))) + 1e-5);
+      vec3 g = glass(uv, px, d, n, uLensC, vec2(uLensR), uLensR * 0.9, uLensR * 0.8, 0.06, 0.5, 0.82); // clear, magnifying
+      c.rgb = mix(c.rgb, g, (1.0 - smoothstep(-0.5, 0.5, d)) * uLensOn);
+    }
+  }
+  outputColor = c;
+}`;
+
+class LiquidGlassPanels extends Effect {
+  constructor() {
+    super('LiquidGlassPanels', FRAG, {
+      attributes: EffectAttribute.CONVOLUTION,
+      uniforms: new Map<string, Uniform>([
+        ['uRes', new Uniform(new Vector2(1, 1))], ['uTime', new Uniform(0)], ['uPtr', new Uniform(new Vector2(-1e4, -1e4))],
+        ['uLensC', new Uniform(new Vector2())], ['uLensR', new Uniform(0)], ['uLensDir', new Uniform(new Vector2(1, 0))], ['uLensS', new Uniform(1)], ['uLensOn', new Uniform(0)],
+        ...['', '2', '3', '4'].flatMap(n => [[`uRect${n}`, new Uniform(new Vector4())], [`uRadius${n}`, new Uniform(14)], [`uOn${n}`, new Uniform(0)]] as [string, Uniform][]),
+      ]),
+    });
+  }
+}
+
+// Which DOM element each panel follows, and its corner radius in px (kept in step with styles.css).
+const PANELS = [
+  { sel: '.nav', n: '', radius: 14 },
+  { sel: '.contact-card', n: '2', radius: 24 },
+  { sel: '#top .copy--glass', n: '3', radius: 36, narrowRadius: 28 },
+  { sel: '#contact .copy--glass', n: '4', radius: 36, narrowRadius: 28 },
+];
+const LENS_R = 26;
+
+// Loaded only at quality tier 1 and up: bloom, plus the liquid glass.
+export default function Effects() {
+  const glass = useMemo(() => new LiquidGlassPanels(), []);
+  const { size } = useThree();
+  const still = useMemo(prefersReducedMotion, []);
+  const lensOk = useMemo(() => finePointer() && !still, [still]);
+  // Pointer and lens state (CSS px). The lens follows on springs whose x and y settle at different rates, so its path
+  // curves (arcs); a press squashes it and a link, button or field under the pointer swells it (the study's motion).
+  const lens = useMemo(() => ({ px: 0, py: 0, in: false, hover: false, down: false, x: 0, y: 0, vx: 0, vy: 0, dx: 1, dy: 0, str: 0, size: 0, sv: 0, placed: false }), []);
+  useEffect(() => {
+    document.documentElement.classList.add('gl-glass');
+    const move = (e: PointerEvent) => {
+      if (e.pointerType !== 'mouse') { lens.in = false; return; }
+      lens.px = e.clientX; lens.py = e.clientY; lens.in = true;
+      lens.hover = !!(e.target as Element | null)?.closest?.('a, button, [role="button"], label, input, textarea');
+    };
+    const leave = (e: PointerEvent) => { if (!e.relatedTarget) lens.in = false; };
+    const down = () => { lens.down = true; }, up = () => { lens.down = false; };
+    window.addEventListener('pointermove', move, { passive: true });
+    document.addEventListener('pointerout', leave);
+    window.addEventListener('pointerdown', down);
+    window.addEventListener('pointerup', up);
+    return () => {
+      document.documentElement.classList.remove('gl-glass');
+      window.removeEventListener('pointermove', move); document.removeEventListener('pointerout', leave);
+      window.removeEventListener('pointerdown', down); window.removeEventListener('pointerup', up);
+    };
+  }, [lens]);
+
+  useFrame(({ clock }, delta) => {
+    const u = glass.uniforms, dt = Math.min(delta, 1 / 30);
+    (u.get('uRes')!.value as Vector2).set(size.width, size.height);
+    u.get('uTime')!.value = still ? 0 : clock.elapsedTime;
+    // With no mouse over the page the rim keeps its fixed top-left key light.
+    (u.get('uPtr')!.value as Vector2).set(lens.in ? lens.px : size.width * 0.2, lens.in ? lens.py : -size.height);
+    // A panel is glass only while its DOM is showing: the nav while not stepped away, the others once their chapter is
+    // in. It eases on and off with the DOM's own fade instead of popping.
+    const k = 1 - Math.exp(-dt * 6);
+    PANELS.forEach(({ sel, n, radius, narrowRadius = radius }) => {
+      const el = document.querySelector(sel);
+      const r = el?.getBoundingClientRect();
+      const shown = !!el && !el.classList.contains('nav--hidden') && (sel === '.nav' || !!el.closest('.is-in'))
+        && !document.documentElement.classList.contains('is-locked');
+      const visible = shown && !!r && r.bottom > 0 && r.top < size.height && r.width > 0;
+      if (r) (u.get(`uRect${n}`)!.value as Vector4).set(r.left, r.top, r.width, r.height);
+      u.get(`uRadius${n}`)!.value = Math.min(size.width < 1024 ? narrowRadius : radius, (r?.height ?? 0) / 2);
+      const on = u.get(`uOn${n}`)!;
+      on.value = still ? (visible ? 1 : 0) : on.value + ((visible ? 1 : 0) - on.value) * k;
+    });
+
+    if (!lensOk) return;
+    const L = lens;
+    if (!L.placed && L.in) { L.x = L.px; L.y = L.py; L.placed = true; }
+    for (let i = 0, h = dt / 2; i < 2; i++) { // two half-steps keep the springs stable at low frame rates
+      L.vx += (-170 * (L.x - L.px) - 14 * L.vx) * h; L.x += L.vx * h;
+      L.vy += (-115 * (L.y - L.py) - 11.5 * L.vy) * h; L.y += L.vy * h;
+      const target = L.in ? (L.down ? 0.82 : L.hover ? 1.45 : 1) : 0;
+      L.sv += (-420 * (L.size - target) - 24 * L.sv) * h; L.size += L.sv * h;
+    }
+    const sp = Math.hypot(L.vx, L.vy);
+    if (sp > 40) { L.dx = L.vx / sp; L.dy = L.vy / sp; }
+    L.str += (Math.min(0.22, sp / 6000) - L.str) * Math.min(1, dt * 16);
+    (u.get('uLensC')!.value as Vector2).set(L.x, L.y);
+    (u.get('uLensDir')!.value as Vector2).set(L.dx, L.dy);
+    u.get('uLensS')!.value = 1 + L.str;
+    u.get('uLensR')!.value = LENS_R * Math.max(0, L.size);
+    u.get('uLensOn')!.value = Math.min(1, Math.max(0, L.size));
+  });
+  return (
+    <EffectComposer multisampling={0}>
+      <Bloom mipmapBlur intensity={1.1} luminanceThreshold={0.7} luminanceSmoothing={0.2} />
+      <primitive object={glass} />
+    </EffectComposer>
+  );
+}

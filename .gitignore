@@ -1,0 +1,12 @@
+# Dependencies and build output
+node_modules/
+dist/
+.vercel/
+
+# Secrets: never commit these (set them in the Vercel dashboard instead)
+.env*
+
+# Local tooling
+.claude/
+.playwright-mcp/
+*.log

@@ -1,0 +1,287 @@
+/* World: a dark room with one hand-bent glass circuit the camera travels along. Copy left (top on phones),
+   the 3D subject right. One light colour (argon blue); orange (neon) only for agents. Display type capped at 6rem. */
+:root {
+  --bg: #0D0E12;
+  --ink: #F1ECE4;
+  --ink-2: rgba(241, 236, 228, 0.82);
+  --ink-3: rgba(241, 236, 228, 0.64);
+  --cobalt: #5B86FF;
+  --neon: #FF5A36;
+  --display: 'Big Shoulders Display', 'Arial Narrow', sans-serif;
+  --sans: 'Hanken Grotesk Variable', 'Helvetica Neue', Arial, sans-serif;
+  --mono: 'Martian Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+  --gutter: clamp(20px, 6.67vw, 96px);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  color-scheme: dark;
+}
+
+html { background: var(--bg); color: var(--ink); scrollbar-color: rgba(241, 236, 228, 0.28) var(--bg); }
+body { margin: 0; font-family: var(--sans); -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+::selection { background: var(--cobalt); color: #fff; }
+:focus-visible { outline: 2px solid var(--cobalt); outline-offset: 4px; border-radius: 6px; }
+a { color: inherit; text-underline-offset: 0.2em; }
+
+.scene { position: fixed; inset: 0; z-index: 0; opacity: 0; transition: opacity 0.9s var(--ease-out); }
+.scene.ready { opacity: 1; }
+.scene canvas { pointer-events: none; }
+main { position: relative; z-index: 1; pointer-events: none; }
+main a, main button, main form { pointer-events: auto; }
+
+/* Nav: the one glass surface over the scene, the way Apple uses it. */
+.nav {
+  position: fixed; z-index: 10; top: max(16px, env(safe-area-inset-top)); left: var(--gutter); right: var(--gutter);
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  height: 60px; padding: 0 8px 0 22px; box-sizing: border-box; border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.14);
+  -webkit-backdrop-filter: blur(14px) saturate(1.4); backdrop-filter: blur(14px) saturate(1.4);
+}
+.nav { transition: transform 0.5s var(--ease-out), opacity 0.35s var(--ease-out), background-color 0.3s; }
+.nav--hidden { transform: translateY(calc(-100% - 28px)); opacity: 0; pointer-events: none; }
+.nav--hidden:focus-within { transform: none; opacity: 1; pointer-events: auto; }
+/* When the WebGL liquid-glass pass is running, the scene itself is refracted under the nav; the DOM bar only keeps a faint frost and edge. */
+.gl-glass .nav { background: rgba(13, 14, 18, 0.12); -webkit-backdrop-filter: blur(1.5px); backdrop-filter: blur(1.5px); border-color: rgba(255, 255, 255, 0.1); }
+.nav__mark { font: 600 15px/1 var(--sans); letter-spacing: 0.08em; text-decoration: none; }
+.nav__links { display: flex; gap: 32px; list-style: none; margin: 0; padding: 0; }
+.nav__links a { font: 500 14px/1 var(--sans); color: var(--ink-3); text-decoration: none; padding: 14px 0; transition: color 0.2s var(--ease-out); }
+.nav__links a:hover { color: var(--ink); }
+
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 22px; border-radius: 8px;
+  font: 600 15px/1 var(--sans); text-decoration: none; white-space: nowrap; cursor: pointer;
+  transition: transform 0.12s var(--ease-out), box-shadow 0.25s var(--ease-out), background-color 0.25s var(--ease-out);
+}
+.btn:active { transform: scale(0.97); }
+.btn--primary { background: var(--ink); color: var(--bg); box-shadow: 0 6px 24px -10px rgba(241, 236, 228, 0.45); }
+.btn--primary:hover { box-shadow: 0 10px 36px -8px rgba(241, 236, 228, 0.6); }
+.btn--ghost { color: var(--ink); border: 1px solid rgba(241, 236, 228, 0.3); }
+.btn--ghost:hover { background: rgba(241, 236, 228, 0.06); }
+.nav .btn { min-height: 44px; padding: 0 18px; font-size: 14px; }
+
+/* Chapters: tall sections; the .pin stays on screen while scroll plays the 3D moment. */
+.chapter { position: relative; height: var(--h, 100svh); }
+.pin { position: sticky; top: 0; height: 100svh; display: flex; align-items: center; padding: 96px var(--gutter) 40px; box-sizing: border-box; }
+/* A soft shade behind the copy so text stays readable whatever the camera shows behind it. */
+.pin::before { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(90deg, rgba(13, 14, 18, 0.86) 0%, rgba(13, 14, 18, 0.55) 34%, rgba(13, 14, 18, 0) 60%); }
+.copy { position: relative; max-width: min(560px, 46vw); }
+
+/* Glass tile (hero and contact copy): a thick block of glass whose rim splits light into colour, after the Apple Music
+   icon. Its left edge lines up with the nav's. With WebGL glass on, Effects.tsx refracts the scene inside it and paints
+   the spectral rim; this CSS rim is the crisp edge on top of that, and the whole tile when WebGL glass is off. */
+.copy--glass {
+  --pad: clamp(24px, 2.8vw, 44px);
+  box-sizing: border-box; max-width: min(656px, 50vw); padding: var(--pad); border-radius: 36px;
+  background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.12);
+  -webkit-backdrop-filter: blur(18px) saturate(1.4); backdrop-filter: blur(18px) saturate(1.4);
+  box-shadow: 0 40px 90px -40px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  opacity: 0; transform: scale(0.985); transition: opacity 0.9s var(--ease-out), transform 1.2s var(--ease-out);
+  translate: var(--lean-x, 0px) var(--lean-y, 0px); /* set per frame by useGlassLean in App.tsx */
+}
+.copy--glass::before, .contact-card::before {
+  content: ''; position: absolute; inset: -1px; border-radius: inherit; padding: 2px; pointer-events: none;
+  /* Colour only round the top-right and bottom-left corners (about 16% and 66% of the turn), clear glass edge elsewhere. */
+  background: conic-gradient(rgba(255, 255, 255, 0.1) 0 4%, rgba(255, 138, 61, 0.9) 10%, rgba(255, 238, 210, 0.95) 15%, rgba(91, 224, 255, 0.85) 20%,
+    rgba(79, 123, 255, 0.7) 25%, rgba(255, 255, 255, 0.1) 31% 54%, rgba(255, 138, 61, 0.85) 60%, rgba(255, 238, 210, 0.9) 65%, rgba(91, 224, 255, 0.8) 70%,
+    rgba(79, 123, 255, 0.6) 75%, rgba(255, 255, 255, 0.1) 81% 100%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
+}
+.is-in .copy--glass { opacity: 1; transform: none; }
+html.is-locked .copy--glass { opacity: 0; transform: scale(0.985); }
+.gl-glass .copy--glass { background: rgba(13, 14, 18, 0.08); -webkit-backdrop-filter: blur(1.5px); backdrop-filter: blur(1.5px); border-color: rgba(255, 255, 255, 0.08); }
+.copy--glass .scroll-cue { left: var(--pad); }
+
+h1, h2 { font-family: var(--display); font-weight: 900; text-transform: uppercase; text-wrap: balance; margin: 0; letter-spacing: 0.005em; }
+h1 { font-size: clamp(3.5rem, 8.4vw, 6rem); line-height: 0.88; }
+h2 { font-size: clamp(2.75rem, 6vw, 6rem); line-height: 0.9; }
+h2 .accent { color: var(--neon); display: block; }
+.chapter--long h2 { font-size: clamp(2.5rem, 4.8vw, 4.75rem); }
+.lead { margin: 22px 0 0; font-size: clamp(1.0625rem, 1.3vw, 1.1875rem); line-height: 1.55; color: var(--ink-2); max-width: 46ch; text-wrap: pretty; }
+.actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 34px; }
+
+/* Entrances: each chapter's copy arrives as it pins, staggered. Variants keep them from all looking the same. */
+.copy > * { opacity: 0; transform: translateY(26px); filter: blur(8px); transition: opacity 0.7s var(--ease-out), transform 1s var(--ease-out), filter 0.8s var(--ease-out); }
+.copy > :nth-child(2) { transition-delay: 0.08s; }
+.copy > :nth-child(3) { transition-delay: 0.16s; }
+.copy > :nth-child(4) { transition-delay: 0.24s; }
+.is-in .copy > * { opacity: 1; transform: none; filter: none; }
+.chapter--wipe .copy > h2 { transform: none; filter: none; clip-path: inset(0 100% 0 0); transition: clip-path 1.1s var(--ease-out), opacity 0.3s; }
+.chapter--wipe.is-in .copy > h2 { clip-path: inset(0 0 0 0); }
+.chapter--neon .accent { transition: color 0.6s 0.5s, text-shadow 0.6s 0.5s; color: rgba(255, 90, 54, 0.25); }
+.chapter--neon.is-in .accent { color: var(--neon); text-shadow: 0 0 28px rgba(255, 90, 54, 0.45); }
+
+/* Skills rows, synced with the 3D slabs */
+.layers { list-style: none; margin: 34px 0 0; padding: 0; display: grid; gap: 2px; max-width: min(640px, 46vw); }
+.layers li { opacity: 0; transform: translateX(-18px); transition: opacity 0.6s var(--ease-out), transform 0.8s var(--ease-out); transition-delay: calc(var(--i) * 70ms + 0.25s); }
+.is-in .layers li { opacity: 1; transform: none; }
+.layer { all: unset; box-sizing: border-box; display: grid; gap: 5px; width: 100%; padding: 12px 16px; border-radius: 10px; cursor: pointer; transition: background-color 0.3s var(--ease-out); }
+.layer:hover { background: rgba(241, 236, 228, 0.04); }
+.layer:focus-visible { outline: 2px solid var(--cobalt); outline-offset: 2px; }
+.layer__name { font: 500 12px/1 var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-3); transition: color 0.3s; }
+/* Only the active layer opens; its technologies also rise beside its glass slab in the 3D scene. */
+.layer__tech, .layer__job { max-height: 0; overflow: hidden; opacity: 0; transition: max-height 0.5s var(--ease-out), opacity 0.4s var(--ease-out), color 0.3s; }
+.layer__tech { font: 400 13px/1.6 var(--mono); color: var(--ink-3); }
+.layer__job { font-size: 15px; line-height: 1.45; color: var(--ink-3); }
+.layer[aria-pressed='true'] .layer__tech, .layer[aria-pressed='true'] .layer__job { max-height: 4.5em; opacity: 1; }
+.layer[aria-pressed='true'] .layer__name { color: var(--cobalt); }
+.layer[aria-pressed='true'] .layer__tech, .layer[aria-pressed='true'] .layer__job { color: var(--ink); }
+
+/* Labels anchored to the 3D circuit: the scene moves each anchor to its projected point every frame. */
+.labels { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.label-anchor { position: absolute; left: 0; top: 0; opacity: 0; will-change: transform, opacity; }
+.label-anchor[data-active='true'] .slab-label { color: var(--cobalt); }
+.tech-chip {
+  display: block; transform: translate(0, -50%); padding: 7px 12px; border-radius: 999px; white-space: nowrap;
+  font: 500 11px/1 var(--mono); letter-spacing: 0.06em; color: var(--ink);
+  background: rgba(79, 123, 255, 0.1); border: 1px solid rgba(159, 182, 255, 0.28);
+  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); box-shadow: 0 0 22px -6px rgba(79, 123, 255, 0.55);
+}
+.station3d { display: block; font: 500 11px/1 var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-2); white-space: nowrap; pointer-events: none; transition: opacity 0.3s; text-shadow: 0 1px 8px rgba(0, 0, 0, 0.8); }
+.station3d--right { transform: translate(16px, -50%); }
+.station3d--left { transform: translate(calc(-100% - 16px), -50%); }
+.station3d--above { transform: translate(-50%, calc(-100% - 14px)); }
+.station3d--below { transform: translate(-50%, 14px); }
+.station3d--warn { color: #FFB38F; }
+.slab-label { display: block; font: 500 11px/1 var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink); white-space: nowrap; transition: color 0.3s; text-shadow: 0 1px 8px rgba(0, 0, 0, 0.8); }
+.slab-label[data-active='true'] { color: var(--cobalt); }
+
+/* Upgrades: the new numbers roll in when the new segment seats */
+.stats { list-style: none; margin: 34px 0 0; padding: 0; display: grid; gap: 22px; }
+.stat__nums { display: flex; align-items: center; gap: 14px; font: 900 clamp(2.75rem, 5.2vw, 5rem)/1 var(--display); font-variant-numeric: tabular-nums; }
+.stat__from { color: rgba(241, 236, 228, 0.42); }
+.stat__arrow { width: 30px; height: 30px; color: var(--cobalt); flex: none; }
+.stat__to { display: inline-block; overflow: hidden; }
+.stat__to > span { display: inline-block; transform: translateY(105%); transition: transform 0.6s var(--ease-out); transition-delay: calc(var(--i) * 80ms); }
+.stats.is-seated .stat__to > span { transform: none; }
+.stat__label { margin-top: 8px; font: 500 12px/1.4 var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-3); }
+
+.contact__links { list-style: none; margin: 32px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 12px; }
+.icon-link {
+  display: inline-flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 18px 0 14px; border-radius: 999px; text-decoration: none;
+  font: 600 15px/1 var(--sans); color: var(--ink); border: 1px solid rgba(241, 236, 228, 0.22); background: rgba(255, 255, 255, 0.04);
+  transition: transform 0.12s var(--ease-out), background-color 0.25s var(--ease-out), border-color 0.25s var(--ease-out);
+}
+.icon-link svg { width: 20px; height: 20px; }
+.icon-link:hover { background: rgba(79, 123, 255, 0.14); border-color: rgba(159, 182, 255, 0.5); }
+.icon-link:active { transform: scale(0.97); }
+.chapter--contact .pin { justify-content: space-between; align-items: flex-start; gap: 48px; }
+/* Copy tile and form card both sit high and share a top edge, so the JBM sign reads below them. */
+.chapter--contact .copy, .chapter--contact .contact-card { margin-top: 16px; }
+
+/* The contact card is the second liquid-glass surface: with WebGL glass on, the lit circuit behind it is refracted. */
+.contact-card {
+  position: relative; width: min(420px, 34vw); margin-right: clamp(0px, 4vw, 64px); padding: 28px; box-sizing: border-box; border-radius: 24px;
+  display: grid; gap: 14px; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.14);
+  -webkit-backdrop-filter: blur(18px) saturate(1.4); backdrop-filter: blur(18px) saturate(1.4);
+  opacity: 0; transform: translateY(32px) scale(0.98); transition: opacity 0.8s 0.2s var(--ease-out), transform 1.1s 0.2s var(--ease-out);
+}
+.gl-glass .contact-card { background: rgba(13, 14, 18, 0.1); -webkit-backdrop-filter: blur(1.5px); backdrop-filter: blur(1.5px); border-color: rgba(255, 255, 255, 0.1); }
+.is-in .contact-card { opacity: 1; transform: none; }
+.contact-card__title { margin: 0 0 4px; font: 500 12px/1 var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-2); }
+.field { display: grid; gap: 8px; }
+.field span { font: 500 11px/1 var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-3); }
+.field input, .field textarea {
+  font: 400 16px/1.4 var(--sans); color: var(--ink); background: rgba(13, 14, 18, 0.5); border: 1px solid rgba(241, 236, 228, 0.18); border-radius: 12px;
+  padding: 12px 14px; min-height: 48px; box-sizing: border-box; resize: vertical; transition: border-color 0.2s var(--ease-out), background-color 0.2s var(--ease-out);
+}
+.field input:hover, .field textarea:hover { border-color: rgba(241, 236, 228, 0.32); }
+.field input:focus-visible, .field textarea:focus-visible { outline: 2px solid var(--cobalt); outline-offset: 1px; border-color: transparent; background: rgba(13, 14, 18, 0.7); }
+.hp { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+.sr-only { position: absolute !important; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+.contact-card__foot { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-top: 4px; }
+.contact-card .btn { border: 0; cursor: pointer; font: inherit; font-weight: 600; }
+.contact-card .btn:disabled { opacity: 0.6; cursor: progress; }
+.form-status { margin: 0; font-size: 14px; line-height: 1.4; color: var(--ink-2); }
+.form-status--sent { color: #9FB6FF; }
+.form-status--error { color: #FF9A85; }
+.colophon { position: absolute; left: var(--gutter); bottom: 28px; margin: 0; font: 500 12px/1 var(--mono); letter-spacing: 0.1em; color: var(--ink-3); }
+
+/* Back to top: a floating glass button, bottom right, with a ring that fills as the page is read. */
+.to-top {
+  all: unset; position: fixed; z-index: 10; right: max(24px, env(safe-area-inset-right)); bottom: max(24px, env(safe-area-inset-bottom));
+  width: 52px; height: 52px; box-sizing: border-box; display: grid; place-items: center; border-radius: 50%; cursor: pointer; color: var(--ink);
+  background: rgba(13, 14, 18, 0.55); border: 1px solid rgba(255, 255, 255, 0.12); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+  opacity: 0; visibility: hidden; transform: translateY(16px) scale(0.9);
+  transition: opacity 0.35s var(--ease-out), transform 0.5s var(--ease-out), visibility 0s 0.5s, background-color 0.25s;
+}
+.to-top.is-on { opacity: 1; visibility: visible; transform: none; transition-delay: 0s; }
+.to-top > svg { grid-area: 1 / 1; }
+.to-top__arrow { width: 18px; height: 18px; transition: transform 0.3s var(--ease-out); }
+.to-top__ring { width: 52px; height: 52px; transform: rotate(-90deg); fill: none; stroke: #9FB6FF; stroke-width: 1.5; }
+.to-top__ring circle { stroke-dasharray: 141.4; stroke-dashoffset: 141.4; }
+@supports (animation-timeline: scroll()) { .to-top__ring circle { animation: ring linear both; animation-timeline: scroll(root); } }
+@keyframes ring { to { stroke-dashoffset: 0; } }
+.to-top:hover { background: rgba(79, 123, 255, 0.18); }
+.to-top:hover .to-top__arrow { transform: translateY(-3px); }
+.to-top:active { transform: scale(0.94); }
+.to-top:focus-visible { outline: 2px solid var(--cobalt); outline-offset: 3px; }
+
+/* Chapter rail: where the story is, on the right edge; takes over wayfinding once the top nav steps away. */
+.rail { position: fixed; z-index: 9; right: max(20px, env(safe-area-inset-right)); top: 50%; transform: translate(12px, -50%); opacity: 0; visibility: hidden; transition: opacity 0.4s var(--ease-out), transform 0.6s var(--ease-out), visibility 0s 0.6s; }
+.rail.is-on { opacity: 1; visibility: visible; transform: translate(0, -50%); transition-delay: 0s; }
+.rail ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.rail button { all: unset; position: relative; box-sizing: border-box; display: flex; align-items: center; justify-content: flex-end; gap: 10px; min-height: 32px; min-width: 44px; cursor: pointer; font: 500 11px/1 var(--mono); letter-spacing: 0.12em; color: var(--ink-3); }
+.rail__n { position: relative; display: flex; align-items: center; gap: 8px; }
+.rail__n::before { content: ''; width: 10px; height: 1px; background: currentColor; transition: width 0.4s var(--ease-out), background-color 0.3s; }
+.rail__label { position: absolute; right: 100%; margin-right: 10px; white-space: nowrap; text-transform: uppercase; opacity: 0; transform: translateX(6px); transition: opacity 0.25s var(--ease-out), transform 0.35s var(--ease-out); pointer-events: none; }
+.rail button:hover, .rail button[aria-current] { color: var(--ink); }
+.rail button[aria-current] .rail__n::before { width: 26px; background: #9FB6FF; }
+.rail button:hover .rail__label, .rail button:focus-visible .rail__label { opacity: 1; transform: none; }
+.rail button:focus-visible { outline: 2px solid var(--cobalt); outline-offset: 2px; border-radius: 4px; }
+
+/* Loader (first visit): the name, a line of argon light that fills, a counter; then the panel lifts off the page. */
+html { scrollbar-gutter: stable; }
+html.is-locked { overflow: hidden; }
+html.is-locked .copy > * { opacity: 0; transform: translateY(26px); filter: blur(8px); }
+.loader {
+  position: fixed; inset: 0; z-index: 100; display: grid; grid-template-rows: 1fr auto auto; padding: max(28px, env(safe-area-inset-top)) var(--gutter) 28px;
+  box-sizing: border-box; background: var(--bg); clip-path: inset(0 0 0 0); transition: clip-path 1s cubic-bezier(0.76, 0, 0.24, 1);
+}
+.loader.is-leaving { clip-path: inset(0 0 100% 0); }
+.loader__name { font: 500 12px/1 var(--mono); letter-spacing: 0.16em; text-transform: uppercase; color: var(--ink-3); }
+.loader__bar { position: relative; height: 2px; margin: 0 0 20px; overflow: hidden; background: rgba(241, 236, 228, 0.1); }
+.loader__bar span { position: absolute; inset: 0; transform-origin: left; transform: scaleX(0); background: #9FB6FF; box-shadow: 0 0 10px #4F7BFF, 0 0 26px rgba(79, 123, 255, 0.7); }
+.loader__num { font: 900 clamp(5rem, 16vw, 13rem)/0.8 var(--display); font-variant-numeric: tabular-nums; color: var(--ink); justify-self: end; }
+.loader.is-leaving .loader__num, .loader.is-leaving .loader__name { opacity: 0; transform: translateY(-24px); transition: opacity 0.4s var(--ease-out), transform 0.6s var(--ease-out); }
+
+/* Hero scroll cue: a line of light dropping down, the same motion as the packets between chapters. */
+.scroll-cue { position: absolute; left: 0; bottom: -96px; margin: 0; display: flex; align-items: center; gap: 12px; font: 500 11px/1 var(--mono); letter-spacing: 0.16em; text-transform: uppercase; color: var(--ink-3); }
+.scroll-cue span { position: relative; width: 1px; height: 44px; overflow: hidden; background: rgba(241, 236, 228, 0.14); }
+.scroll-cue span::after { content: ''; position: absolute; left: 0; top: -40%; width: 1px; height: 40%; background: linear-gradient(transparent, #9FB6FF); animation: cue 1.8s var(--ease-out) infinite; }
+@keyframes cue { to { top: 100%; } }
+
+/* Phones and tablets: copy on top, the 3D subject framed below it. Keep in sync with the 1024px check in Scene.tsx. */
+@media (max-width: 1023px) {
+  .nav { padding-left: 16px; }
+  .nav__links { display: none; }
+  .pin { align-items: flex-start; padding-top: 104px; }
+  .pin::before { background: linear-gradient(180deg, rgba(13, 14, 18, 0.94) 0%, rgba(13, 14, 18, 0.82) 50%, rgba(13, 14, 18, 0) 76%); }
+  .labels .slab-label, .labels .tech-chip { display: none; } /* the list above already names the layers and their tech */
+  .pin { padding-bottom: 24px; }
+  .copy { max-width: 100%; }
+  .copy--glass { --pad: 22px; border-radius: 28px; }
+  .layers { max-width: 100%; margin-top: 22px; }
+  .layer { padding: 10px 12px; }
+  .stats { gap: 14px; margin-top: 22px; }
+  .station3d, .slab-label { font-size: 10px; }
+  .rail { display: none; }
+  .chapter--contact { height: auto; padding-bottom: 70svh; }
+  .chapter--contact .pin { position: relative; height: auto; min-height: 100svh; flex-direction: column; align-items: stretch; gap: 32px; padding-bottom: 72px; }
+  .contact-card { width: 100%; margin: 0; padding: 22px; }
+  .colophon { left: var(--gutter); bottom: 32px; }
+  .to-top { width: 48px; height: 48px; }
+  .to-top__ring { width: 48px; height: 48px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chapter { height: 100svh !important; }
+  .chapter--contact { height: auto !important; min-height: 100svh; padding-bottom: 0; }
+  .contact-card, .copy--glass { opacity: 1; transform: none; }
+  .copy > *, .layers li, .stat__to > span { opacity: 1 !important; transform: none !important; filter: none !important; clip-path: none !important; }
+  /* Keep fades and colour changes (they carry state); drop the movement. */
+  .nav, .rail, .to-top { transition-property: opacity, visibility, background-color; }
+  .nav--hidden, .to-top { transform: none; }
+  .rail, .rail.is-on { transform: translateY(-50%); }
+  .btn:active, .icon-link:active, .to-top:active, .to-top:hover .to-top__arrow { transform: none; }
+  .scroll-cue span::after { animation: none; top: 30%; }
+  .loader, .loader.is-leaving { clip-path: none; transition: opacity 0.5s; }
+  .loader.is-leaving { opacity: 0; }
+}
