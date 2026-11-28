@@ -139,7 +139,7 @@ export function chapterPose(i: number, p: number, narrow: boolean, pulse: THREE.
       const a = p * (SLAB_Y.length - 1), y = SLAB_Y[0] - 1.2 * a;
       // Phones: stand back far enough for a whole slab (3.4 wide) to fit, with the active one about three quarters down,
       // just below the layer list.
-      return frame(V(1.5, y), orbit(V(1.5, y), 0.62 - 0.38 * p, 8.6, 1.9), narrow, 0.3, 0.2, 1.72);
+      return frame(V(1.5, y), orbit(V(1.5, y), 0.62 - 0.38 * p, 8.6, 1.9), narrow, 0.33, 0.2, 1.72);
     }
     case 2: // request: ride beside the pulse
       return frame(pulse, pulse.clone().add(V(3.2, 1.3, 8)), narrow);

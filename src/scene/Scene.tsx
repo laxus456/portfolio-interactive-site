@@ -204,11 +204,14 @@ function LabelProjector({ els }: { els: RefObject<(HTMLSpanElement | null)[]> })
       let x = ((v.x + 1) / 2) * size.width;
       // Labels never run off screen (phones especially): each is kept inside the viewport by the side it sits on.
       // Tech chips also keep clear of the chapter rail on desktop.
+      // Phones: near the bottom-right corner a label also keeps clear of the floating back-to-top button.
       const w = (el.firstElementChild as HTMLElement | null)?.offsetWidth ?? 120, edge = 12;
+      const nearButton = size.width < 1024 && ((1 - v.y) / 2) * size.height > size.height - 100;
+      const right = size.width - (nearButton ? 84 : edge);
       if (d.cls === 'tech-chip') x = Math.min(x, size.width - w - (size.width >= 1024 ? 96 : 20));
-      else if (d.cls.includes('--right')) x = Math.min(x, size.width - w - 16 - edge);
+      else if (d.cls.includes('--right')) x = Math.min(x, right - w - 16);
       else if (d.cls.includes('--left')) x = Math.max(x, w + 16 + edge);
-      else if (d.cls.includes('--above') || d.cls.includes('--below')) x = Math.min(Math.max(x, w / 2 + edge), size.width - w / 2 - edge);
+      else if (d.cls.includes('--above') || d.cls.includes('--below')) x = Math.min(Math.max(x, w / 2 + edge), right - w / 2);
       if (visible) el.style.transform = `translate3d(${x}px, ${((1 - v.y) / 2) * size.height}px, 0)`;
       if (st.active !== undefined) el.dataset.active = String(st.active);
     });

@@ -218,7 +218,7 @@ export default function App() {
           </li>
         ))}</ol>
       </nav>
-      <button type="button" className={`to-top${tl.pastHero ? ' is-on' : ''}`} onClick={() => scrollToY(0)} aria-label="Back to top">
+      <button type="button" className={`to-top${tl.pastHero ? ' is-on' : ''}${tl.chapter === 5 ? ' at-end' : ''}`} onClick={() => scrollToY(0)} aria-label="Back to top">
         <svg className="to-top__ring" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22.5" /></svg>
         <svg className="to-top__arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" fill="none" /></svg>
       </button>
@@ -277,7 +277,7 @@ export default function App() {
         </Chapter>
 
         <Chapter id="contact" index={5} height="240svh" variant="contact" label="contact-h" glass
-          aside={<><ContactForm /><p className="colophon">© 2026 {person.name}</p></>}>
+          aside={<><ContactForm /><p className="colophon">© 2026 {person.name}{/* phones: the floating back-to-top steps away here so it never covers the form */}<button type="button" className="colophon__top" onClick={() => scrollToY(0)}>Back to top</button></p></>}>
           <h2 id="contact-h">{copy.contact.title}</h2>
           <p className="lead">{copy.contact.body}</p>
           <ul className="contact__links">{contactLinks.map(c => (

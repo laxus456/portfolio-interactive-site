@@ -200,6 +200,9 @@ h2 .accent { color: var(--neon); display: block; }
 .form-status--sent { color: #9FB6FF; }
 .form-status--error { color: #FF9A85; }
 .colophon { position: absolute; left: var(--gutter); bottom: 28px; margin: 0; font: 500 12px/1 var(--mono); letter-spacing: 0.1em; color: var(--ink-3); }
+.colophon__top { all: unset; display: none; align-items: center; min-height: 44px; cursor: pointer; font: 500 12px/1 var(--mono); letter-spacing: 0.1em; color: var(--ink-2); text-decoration: underline; text-underline-offset: 0.3em; }
+.colophon__top:active { color: var(--ink); }
+.colophon__top:focus-visible { outline: 2px solid var(--cobalt); outline-offset: 2px; border-radius: 4px; }
 
 /* Back to top: a floating glass button, bottom right, with a ring that fills as the page is read. */
 .to-top {
@@ -263,19 +266,23 @@ html.is-locked .copy > * { opacity: 0; transform: translateY(26px); filter: blur
   .pin::before { background: linear-gradient(180deg, rgba(13, 14, 18, 0.94) 0%, rgba(13, 14, 18, 0.82) 50%, rgba(13, 14, 18, 0) 76%); }
   .labels .slab-label, .labels .tech-chip { display: none; } /* the list above already names the layers and their tech */
   /* The layer list is long: shade it fully so the lit slabs above the active one stay behind it, not through it. */
-  #skills .pin::before { background: linear-gradient(180deg, rgba(13, 14, 18, 0.95) 0%, rgba(13, 14, 18, 0.88) 64%, rgba(13, 14, 18, 0) 75%); }
+  #skills .pin::before { background: linear-gradient(180deg, rgba(13, 14, 18, 0.95) 0%, rgba(13, 14, 18, 0.88) 66%, rgba(13, 14, 18, 0) 76%); }
   .pin { padding-bottom: 24px; }
   .copy { max-width: 100%; }
   .copy--glass { --pad: 22px; border-radius: 28px; }
-  .layers { max-width: 100%; margin-top: 22px; }
-  .layer { padding: 10px 12px; }
+  .layers { max-width: 100%; margin-top: 16px; gap: 0; }
+  .layer { padding: 7px 12px; }
+  .layer__job { display: none; } /* phones: the technologies carry the layer; the one-line description would push the 3D off screen */
   .stats { gap: 14px; margin-top: 22px; }
   .station3d, .slab-label { font-size: 10px; }
   .rail { display: none; }
   .chapter--contact { height: auto; padding-bottom: 70svh; }
   .chapter--contact .pin { position: relative; height: auto; min-height: 100svh; flex-direction: column; align-items: stretch; gap: 32px; padding-bottom: 72px; }
   .contact-card { width: 100%; margin: 0; padding: 22px; }
-  .colophon { left: var(--gutter); bottom: 32px; }
+  .colophon { left: var(--gutter); right: var(--gutter); bottom: 24px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 16px; letter-spacing: 0.04em; white-space: nowrap; }
+  .colophon__top { letter-spacing: 0.04em; }
+  .colophon__top { display: inline-flex; }
+  .to-top.at-end { opacity: 0; visibility: hidden; transform: translateY(16px) scale(0.9); transition-delay: 0s; }
   .to-top { width: 48px; height: 48px; }
   .to-top__ring { width: 48px; height: 48px; }
 }
