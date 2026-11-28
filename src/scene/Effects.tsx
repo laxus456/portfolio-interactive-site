@@ -66,10 +66,11 @@ vec4 panel(vec4 color, vec2 uv, vec2 px, vec4 rect, float radius, float on, floa
 }
 void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
   vec2 px = vec2(uv.x * uRes.x, (1.0 - uv.y) * uRes.y);
-  vec4 c = panel(inputColor, uv, px, uRect, uRadius, uOn, 20.0, 26.0, 0.38, 0.0, 0.0);
-  c = panel(c, uv, px, uRect2, uRadius2, uOn2, 34.0, 40.0, 0.3, 0.75, 0.35);
+  // Painted in the DOM's stacking order, bottom to top: the card and tiles first, the nav (z-index 10) over them.
+  vec4 c = panel(inputColor, uv, px, uRect2, uRadius2, uOn2, 34.0, 40.0, 0.3, 0.75, 0.35);
   c = panel(c, uv, px, uRect3, uRadius3, uOn3, 40.0, 50.0, 0.3, 0.9, 0.45);
   c = panel(c, uv, px, uRect4, uRadius4, uOn4, 40.0, 50.0, 0.3, 0.9, 0.45);
+  c = panel(c, uv, px, uRect, uRadius, uOn, 20.0, 26.0, 0.38, 0.0, 0.0);
   if (uLensOn > 0.01) {
     float ds = sdLens(px - vec2(0.0, 8.0));
     c.rgb *= 1.0 - (1.0 - smoothstep(-6.0, 22.0, ds)) * 0.3 * uLensOn;

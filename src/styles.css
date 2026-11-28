@@ -261,6 +261,9 @@ html.is-locked .copy > * { opacity: 0; transform: translateY(26px); filter: blur
 /* Phones and tablets: copy on top, the 3D subject framed below it. Keep in sync with the 1024px check in Scene.tsx. */
 @media (max-width: 1023px) {
   .nav { padding-left: 16px; }
+  /* Phones: page content scrolls under the nav (Contact is not pinned), and glass cannot hide text that is itself on
+     the page, so the bar keeps a real frost here. */
+  .gl-glass .nav { background: rgba(13, 14, 18, 0.6); -webkit-backdrop-filter: blur(14px) saturate(1.4); backdrop-filter: blur(14px) saturate(1.4); }
   .nav__links { display: none; }
   .pin { align-items: flex-start; padding-top: 104px; }
   .pin::before { background: linear-gradient(180deg, rgba(13, 14, 18, 0.94) 0%, rgba(13, 14, 18, 0.82) 50%, rgba(13, 14, 18, 0) 76%); }
