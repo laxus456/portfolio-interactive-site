@@ -118,7 +118,7 @@ h2 .accent { color: var(--neon); display: block; }
 .layers { list-style: none; margin: 34px 0 0; padding: 0; display: grid; gap: 2px; max-width: min(640px, 46vw); }
 .layers li { opacity: 0; transform: translateX(-18px); transition: opacity 0.6s var(--ease-out), transform 0.8s var(--ease-out); transition-delay: calc(var(--i) * 70ms + 0.25s); }
 .is-in .layers li { opacity: 1; transform: none; }
-.layer { all: unset; box-sizing: border-box; display: grid; gap: 5px; width: 100%; padding: 12px 16px; border-radius: 10px; cursor: pointer; transition: background-color 0.3s var(--ease-out); }
+.layer { all: unset; pointer-events: auto; /* all: unset re-inherits main's pointer-events: none */ box-sizing: border-box; display: grid; gap: 5px; width: 100%; padding: 12px 16px; border-radius: 10px; cursor: pointer; transition: background-color 0.3s var(--ease-out); }
 @media (hover: hover) and (pointer: fine) { .layer:hover { background: rgba(241, 236, 228, 0.04); } }
 .layer:focus-visible { outline: 2px solid var(--cobalt); outline-offset: 2px; }
 .layer:active { background: rgba(241, 236, 228, 0.07); } /* press feedback on touch */
@@ -200,7 +200,7 @@ h2 .accent { color: var(--neon); display: block; }
 .form-status--sent { color: #9FB6FF; }
 .form-status--error { color: #FF9A85; }
 .colophon { position: absolute; left: var(--gutter); bottom: 28px; margin: 0; font: 500 12px/1 var(--mono); letter-spacing: 0.1em; color: var(--ink-3); }
-.colophon__top { all: unset; display: none; align-items: center; min-height: 44px; cursor: pointer; font: 500 12px/1 var(--mono); letter-spacing: 0.1em; color: var(--ink-2); text-decoration: underline; text-underline-offset: 0.3em; }
+.colophon__top { all: unset; pointer-events: auto; display: none; align-items: center; min-height: 44px; cursor: pointer; font: 500 12px/1 var(--mono); letter-spacing: 0.1em; color: var(--ink-2); text-decoration: underline; text-underline-offset: 0.3em; }
 .colophon__top:active { color: var(--ink); }
 .colophon__top:focus-visible { outline: 2px solid var(--cobalt); outline-offset: 2px; border-radius: 4px; }
 
@@ -279,7 +279,7 @@ html.is-locked .copy > * { opacity: 0; transform: translateY(26px); filter: blur
   .stats { gap: 14px; margin-top: 22px; }
   .station3d, .slab-label { font-size: 10px; }
   .rail { display: none; }
-  .chapter--contact { height: auto; padding-bottom: 70svh; }
+  .chapter--contact { height: auto; padding-bottom: 36svh; } /* room for the camera's last move onto the JBM sign, no more */
   .chapter--contact .pin { position: relative; height: auto; min-height: 100svh; flex-direction: column; align-items: stretch; gap: 32px; padding-bottom: 72px; }
   .contact-card { width: 100%; margin: 0; padding: 22px; }
   .colophon { left: var(--gutter); right: var(--gutter); bottom: 24px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 16px; letter-spacing: 0.04em; white-space: nowrap; }
