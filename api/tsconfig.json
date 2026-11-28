@@ -1,0 +1,16 @@
+// Vercel Functions in api/ run on the server: no Vite browser types here (the site's tsconfig.json loads
+// vite/client, which the function build cannot resolve). Check locally with: npx tsc -p api
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "skipLibCheck": true,
+    "isolatedModules": true,
+    "noEmit": true,
+    "types": []
+  },
+  "include": ["."]
+}
