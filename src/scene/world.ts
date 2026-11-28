@@ -111,10 +111,11 @@ const orbit = (subject: THREE.Vector3, theta: number, r: number, up: number) => 
 
 // Frame the subject on the right half on desktop (copy is on the left), and lower on phones (copy is on top).
 // lift: how far below centre the subject sits on phones (more when the chapter's copy is long, like skills).
-function frame(subject: THREE.Vector3, pos: THREE.Vector3, narrow: boolean, lift = 0.26, shift = 0.3): Pose {
+// back: how much farther the camera stands on phones, so the subject fits the narrow width.
+function frame(subject: THREE.Vector3, pos: THREE.Vector3, narrow: boolean, lift = 0.26, shift = 0.3, back = 1.38): Pose {
   const d = pos.distanceTo(subject);
   if (narrow) {
-    const p = subject.clone().add(pos.clone().sub(subject).multiplyScalar(1.38));
+    const p = subject.clone().add(pos.clone().sub(subject).multiplyScalar(back));
     return { pos: p, target: subject.clone().add(V(0, lift * d, 0)) };
   }
   return { pos, target: subject.clone().add(V(-shift * d, 0.02 * d, 0)) };
@@ -136,7 +137,9 @@ export function chapterPose(i: number, p: number, narrow: boolean, pulse: THREE.
     }
     case 1: { // skills: orbit down the stack, level with the active slab
       const a = p * (SLAB_Y.length - 1), y = SLAB_Y[0] - 1.2 * a;
-      return frame(V(1.5, y), orbit(V(1.5, y), 0.62 - 0.38 * p, 8.6, 1.9), narrow, 0.42, 0.2);
+      // Phones: stand back far enough for a whole slab (3.4 wide) to fit, with the active one about three quarters down,
+      // just below the layer list.
+      return frame(V(1.5, y), orbit(V(1.5, y), 0.62 - 0.38 * p, 8.6, 1.9), narrow, 0.3, 0.2, 1.72);
     }
     case 2: // request: ride beside the pulse
       return frame(pulse, pulse.clone().add(V(3.2, 1.3, 8)), narrow);
