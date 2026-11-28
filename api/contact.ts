@@ -1,8 +1,9 @@
-// Vercel Function: POST /api/contact sends the contact form to Jan's inbox through Postmark.
+// Vercel Function: POST /api/contact sends the contact form to Jan's inbox through Resend.
 // Secrets live only in Vercel environment variables (never in the browser bundle):
-//   POSTMARK_SERVER_TOKEN  Postmark server API token
-//   CONTACT_TO             the inbox that receives messages (never shown on the page)
-//   CONTACT_FROM           a Postmark-verified sender address
+//   RESEND_API_KEY  Resend API key (sending access)
+//   CONTACT_TO      the inbox that receives messages (never shown on the page). Without a verified domain, Resend
+//                   only delivers to the email address of the Resend account itself, so use that address.
+//   CONTACT_FROM    optional; defaults to Resend's shared test sender. Set it once a domain is verified in Resend.
 // Spam defences: a hidden honeypot field, a minimum fill time, strict length and format checks.
 
 declare const process: { env: Record<string, string | undefined> }; // Node global; declared so the file needs no @types/node
@@ -24,16 +25,17 @@ export async function POST(request: Request): Promise<Response> {
   if (!EMAIL.test(email) || email.length > 254) return json(400, { error: 'Please use a valid email address.' });
   if (message.length < 10 || message.length > 2000) return json(400, { error: 'Please write between 10 and 2,000 characters.' });
 
-  const token = process.env.POSTMARK_SERVER_TOKEN, to = process.env.CONTACT_TO, from = process.env.CONTACT_FROM;
-  if (!token || !to || !from) return json(503, { error: 'The contact form is not set up yet.' });
+  const key = process.env.RESEND_API_KEY, to = process.env.CONTACT_TO;
+  const from = process.env.CONTACT_FROM || 'Portfolio <onboarding@resend.dev>';
+  if (!key || !to) return json(503, { error: 'The contact form is not set up yet.' });
 
-  const res = await fetch('https://api.postmarkapp.com/email', {
+  const res = await fetch('https://api.resend.com/emails', {
     method: 'POST',
-    headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-Postmark-Server-Token': token },
+    headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      From: from, To: to, ReplyTo: email, MessageStream: 'outbound',
-      Subject: `Portfolio message from ${name.replace(/[\r\n]+/g, ' ')}`,
-      TextBody: `From: ${name} <${email}>\n\n${message}`,
+      from, to: [to], reply_to: email, // replying in the inbox answers the visitor directly
+      subject: `Portfolio message from ${name.replace(/[\r\n]+/g, ' ')}`,
+      text: `From: ${name} <${email}>\n\n${message}`,
     }),
   });
   if (!res.ok) return json(502, { error: 'The message could not be sent. Please try again later.' });
