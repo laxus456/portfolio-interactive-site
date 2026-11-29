@@ -34,7 +34,7 @@ export const copy = {
   request: {
     title: 'How a request moves', body: 'One request, end to end, through services running in production.',
     // Read out in place of the 3D stations (keep in step with the station labels in scene/world.ts).
-    steps: ['Laravel API on ECS', 'S3 and CloudFront', 'Twilio for WhatsApp', 'PostgreSQL', 'Lambda', 'Postmark'],
+    steps: ['Laravel API on ECS', 'PostgreSQL', 'S3', 'Lambda resizes the image', 'CloudFront', 'Twilio for WhatsApp'],
   },
   upgrades: { title: 'Bringing systems forward', body: 'Old runtimes out, new ones in, on systems that stay in production.' },
   agents: {

@@ -25,7 +25,7 @@ export const glassRuns: THREE.Vector3[][] = [
   [V(1.5, -37.4), V(1.5, -41.8)],
   [V(1.5, -42.2), V(1.5, -45.1)],
   [V(1.5, -46.9), V(1.5, -48), V(3.5, -48), V(3.5, -53.8)],
-  [V(3.5, -54.2), V(3.5, -57), V(-0.8, -57)],
+  [V(3.5, -54.2), V(3.5, -57), V(1.2, -57)],
 ];
 export const stubs: [THREE.Vector3, THREE.Vector3][] = [[V(1.5, -21.4), V(4.6, -21.4)], [V(1.5, -22.5), V(4.6, -22.5)]];
 export const splices: [THREE.Vector3, THREE.Vector3][] = [[V(1.5, -41.8), V(1.5, -42.2)], [V(3.5, -53.8), V(3.5, -54.2)]];
@@ -58,7 +58,7 @@ export const gasSegments: { id: GasId; gas: Gas; pts: THREE.Vector3[]; order: nu
   { id: 'upBottom', gas: 'argon', order: 4, pts: [V(1.5, -37.4), V(1.5, -41.8)] },
   { id: 'agentsA', gas: 'neon', order: 5, pts: [V(1.5, -42.2), V(1.5, -45.1)] },
   { id: 'agentsB', gas: 'neon', order: 6, pts: [V(1.5, -46.9), V(1.5, -48), V(3.5, -48), V(3.5, -53.8)] },
-  { id: 'contact', gas: 'argon', order: 7, pts: [V(3.5, -54.2), V(3.5, -57), V(-0.8, -57)] },
+  { id: 'contact', gas: 'argon', order: 7, pts: [V(3.5, -54.2), V(3.5, -57), V(1.2, -57)] },
   ...monogram.map((pts, k) => ({ id: 'mono' as const, gas: 'argon' as const, order: 8, pts, letter: [0, 1, 1, 1, 2][k] })), // J, B (three strokes), M
 ];
 export const GAS_ORDER_MAX = 8;
@@ -73,8 +73,10 @@ export const SWAP = { top: -34.6, bottom: -37.4, x: 1.5 };
 // Agents: the glass sphere on the line.
 export const SPHERE = { center: V(1.5, -46), r: 0.9 };
 // Contact: the glass button the circuit ends in.
-export const PILL = { center: V(-2.35, -57), size: [2.6, 0.72, 0.5] as [number, number, number] };
-export const END = V(-0.8, -57);
+// The circuit ends at the pill 2 units in from where it first did, so the end's long view keeps the pill and its words
+// inside the frame instead of on its edge.
+export const PILL = { center: V(-0.35, -57), size: [2.6, 0.72, 0.5] as [number, number, number] };
+export const END = V(1.2, -57);
 
 // The whole spine as one polyline (gaps at the swap and splices are on straight runs, so joining them is safe).
 export const mainSpine: THREE.Vector3[] = glassRuns.flat();
@@ -91,12 +93,16 @@ export const VALVE = V(3.5, -51.4);
 export type Side = 'left' | 'right' | 'above' | 'below';
 export interface Station { pos: THREE.Vector3; label: string; side: Side; chapter: number }
 export const stations: Station[] = [
+  // How a request moves, in the order the pulse reaches them: one save, end to end (Jan's flow, 2026-11-29). The API writes
+  // the record and stores the file (the two side branches); the upload's S3 event runs a Lambda that resizes the image
+  // (AWS's usual pattern; the event is routed by EventBridge, not named here), CloudFront serves its link, and the API
+  // sends the WhatsApp.
   { pos: V(1.5, -19.6), label: 'Laravel API · ECS', side: 'right', chapter: 2 },
-  { pos: V(3.05, -21.4), label: 'S3 · CloudFront', side: 'above', chapter: 2 },
-  { pos: V(3.05, -22.5), label: 'Twilio · WhatsApp', side: 'above', chapter: 2 },
-  { pos: V(-0.5, -23.5), label: 'PostgreSQL', side: 'above', chapter: 2 },
-  { pos: V(-2.5, -24.75), label: 'Lambda', side: 'left', chapter: 2 },
-  { pos: V(-0.5, -26), label: 'Postmark', side: 'below', chapter: 2 },
+  { pos: V(3.05, -21.4), label: 'PostgreSQL', side: 'above', chapter: 2 },
+  { pos: V(3.05, -22.5), label: 'S3', side: 'above', chapter: 2 },
+  { pos: V(-0.5, -23.5), label: 'Lambda · resize', side: 'above', chapter: 2 },
+  { pos: V(-2.5, -24.75), label: 'CloudFront', side: 'left', chapter: 2 },
+  { pos: V(-0.5, -26), label: 'Twilio · WhatsApp', side: 'below', chapter: 2 },
   { pos: V(1.5, -36), label: 'PHP 8.5 · Laravel 13', side: 'right', chapter: 3 },
   { pos: V(2.6, -46), label: 'AgentCore', side: 'right', chapter: 4 },
   { pos: V(3.5, -49.4), label: 'MCP tool · API Gateway', side: 'right', chapter: 4 },
@@ -154,7 +160,8 @@ export function chapterPose(i: number, p: number, narrow: boolean, pulse: THREE.
     default: { // contact: start close on the glass button, then settle low beside the JBM sign looking back up the whole lit
       // circuit as it recedes into depth: near things big, far things small, so the frame fills instead of showing a thin line.
       const e = ease(p);
-      const start = frame(V(-1.6, -56.9), V(1.4, -56.2, 6.4), narrow);
+      // Desktop: the pill is centred (little shift), so it sits in the gap between the copy tile and the form, not behind the form.
+      const start = frame(V(0.4, -56.9), V(3.4, -56.2, 6.4), narrow, 0.26, 0.06);
       // End poses solved numerically: JBM large across the lower frame, the circuit climbing to the hero at the top.
       const endPos = narrow ? V(14.7, -88.2, 20.2) : V(14, -72, 10), endTarget = narrow ? V(8, -49, 0) : V(6, -49, 0);
       return { pos: start.pos.lerp(endPos, e), target: start.target.lerp(endTarget, e), roll: (narrow ? -0.3 : -0.25) * e };

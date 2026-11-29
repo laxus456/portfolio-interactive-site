@@ -46,7 +46,7 @@ main a, main button, main form { pointer-events: auto; }
 .nav--hidden:focus-within { transform: none; opacity: 1; pointer-events: auto; }
 /* When the WebGL liquid-glass pass is running, the scene itself is refracted under the nav; the DOM bar only keeps a faint frost and edge. */
 .gl-glass .nav { background: rgba(13, 14, 18, 0.12); -webkit-backdrop-filter: blur(1.5px); backdrop-filter: blur(1.5px); border-color: rgba(255, 255, 255, 0.1); }
-.nav__mark { font: 600 15px/1 var(--sans); letter-spacing: 0.08em; text-decoration: none; }
+.nav__mark { display: inline-flex; align-items: center; min-height: 44px; padding: 0 8px; margin-left: -8px; font: 600 15px/1 var(--sans); letter-spacing: 0.08em; text-decoration: none; } /* 44px tap target */
 .nav__links { display: flex; gap: 32px; list-style: none; margin: 0; padding: 0; }
 .nav__links a { font: 500 14px/1 var(--sans); color: var(--ink-3); text-decoration: none; padding: 14px 0; transition: color 0.2s var(--ease-out); }
 @media (hover: hover) and (pointer: fine) { .nav__links a:hover { color: var(--ink); } }
@@ -69,7 +69,10 @@ main a, main button, main form { pointer-events: auto; }
 /* A soft shade behind the copy so text stays readable whatever the camera shows behind it. It is fixed to the screen,
    not to each chapter, so no edge ever slides across the page between chapters; main's stacking context keeps it under
    the copy and over the scene. */
-main::before { content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none; background: linear-gradient(90deg, rgba(13, 14, 18, 0.86) 0%, rgba(13, 14, 18, 0.55) 34%, rgba(13, 14, 18, 0) 60%); }
+main::before { content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none; transition: opacity 0.8s var(--ease-out); background: linear-gradient(90deg, rgba(13, 14, 18, 0.86) 0%, rgba(13, 14, 18, 0.55) 34%, rgba(13, 14, 18, 0) 60%); }
+/* Hero and contact set their copy on glass tiles, which carry their own backing: the shade eases off there, so the scene
+   (the contact pill's neon, the end view up the circuit) is not dimmed behind them. */
+main.shade-light::before { opacity: 0.3; }
 .copy { position: relative; max-width: min(560px, 46vw); }
 
 /* Glass tile (hero and contact copy): a thick block of glass whose rim splits light into colour, after the Apple Music
@@ -148,17 +151,22 @@ h2 .accent { color: var(--neon); display: block; }
 .station3d--above { transform: translate(-50%, calc(-100% - 14px)); }
 .station3d--below { transform: translate(-50%, 14px); }
 .station3d--warn { color: #FFB38F; }
+/* The contact pill's hit area: an invisible button over the 3D neon words (PillLabel in Scene.tsx sets its place, size
+   and whether it is live); the neon itself brightens on hover. */
+.pill-cta { all: unset; position: fixed; z-index: 2; left: 0; top: 0; opacity: 0; pointer-events: none; cursor: pointer; white-space: nowrap;
+  display: block; font-size: 0; color: transparent; }
 .slab-label { display: block; font: 500 11px/1 var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink); white-space: nowrap; transition: color 0.3s; text-shadow: 0 1px 8px rgba(0, 0, 0, 0.8); }
 .slab-label[data-active='true'] { color: var(--cobalt); }
 
-/* Upgrades: the new numbers roll in when the new segment seats */
+/* Upgrades: the new numbers wait dimmed from the start (never "7 →" with nothing after it), and light up as they settle
+   when the new segment seats */
 .stats { list-style: none; margin: 34px 0 0; padding: 0; display: grid; gap: 22px; }
 .stat__nums { display: flex; align-items: center; gap: 14px; font: 900 clamp(2.75rem, 5.2vw, 5rem)/1 var(--display); font-variant-numeric: tabular-nums; }
 .stat__from { color: rgba(241, 236, 228, 0.42); }
 .stat__arrow { width: 30px; height: 30px; color: var(--cobalt); flex: none; }
 .stat__to { display: inline-block; overflow: hidden; }
-.stat__to > span { display: inline-block; transform: translateY(105%); transition: transform 0.6s var(--ease-out); transition-delay: calc(var(--i) * 80ms); }
-.stats.is-seated .stat__to > span { transform: none; }
+.stat__to > span { display: inline-block; opacity: 0.26; transform: translateY(14%); transition: opacity 0.5s var(--ease-out), transform 0.6s var(--ease-out); transition-delay: calc(var(--i) * 80ms); }
+.stats.is-seated .stat__to > span { opacity: 1; transform: none; }
 .stat__label { margin-top: 8px; font: 500 12px/1.4 var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-3); }
 
 .contact__links { list-style: none; margin: 32px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 12px; }
@@ -286,8 +294,11 @@ html.is-locked .copy > * { opacity: 0; transform: translateY(26px); filter: blur
   .rail { display: none; }
   .chapter--contact { height: auto; padding-bottom: 36svh; } /* room for the camera's last move onto the JBM sign, no more */
   .chapter--contact .pin { position: relative; height: auto; min-height: 100svh; flex-direction: column; align-items: stretch; gap: 32px; padding-bottom: 72px; }
-  .contact-card { width: 100%; margin: 0; padding: 22px; }
-  .colophon { left: var(--gutter); right: var(--gutter); bottom: 24px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 16px; letter-spacing: 0.04em; white-space: nowrap; }
+  /* Phones: the form is a task surface, so its glass is frosted near-solid; the pipe glowing behind no longer blooms through the fields. */
+  .contact-card { width: 100%; margin: 0; padding: 22px; background: rgba(17, 18, 23, 0.82); }
+  /* Phones: the colophon is one plain line right under the form, a footnote to the card, on the dark above the sign. */
+  .colophon { position: static; margin-top: -20px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 2px 0 4px;
+    font-size: 11px; letter-spacing: 0.02em; white-space: nowrap; text-shadow: 0 1px 8px rgba(0, 0, 0, 0.8); }
   .colophon__top { letter-spacing: 0.04em; }
   .colophon__top { display: inline-flex; }
   .to-top.at-end { opacity: 0; visibility: hidden; transform: translateY(16px) scale(0.9); transition-delay: 0s; }
@@ -311,17 +322,19 @@ html.is-locked .copy > * { opacity: 0; transform: translateY(26px); filter: blur
   .scroll-cue { display: none; }
   /* Skills: layer names in two columns; once the scene draws, each layer's technologies rise beside its slab instead. */
   .layers { grid-template-columns: 1fr 1fr; column-gap: 8px; margin-top: 12px; }
-  .layer { padding: 9px 12px; }
+  .layer { min-height: 44px; align-content: center; padding: 6px 12px; } /* 44px tap targets, still three rows */
   .has-scene .layer__tech { display: none; }
   .labels .tech-chip { display: block; } /* slab names stay hidden: the list names the layers, and they would sit on the chips */
   .stats { grid-template-columns: auto auto; justify-content: start; gap: 12px 36px; margin-top: 14px; }
   .stat__nums { font-size: clamp(1.75rem, 9svh, 2.5rem); gap: 10px; }
   .stat__arrow { width: 22px; height: 22px; }
   .stat__label { margin-top: 4px; font-size: 11px; }
-  /* Contact still scrolls (the form is taller than the screen), with the copy and the form side by side. */
-  .chapter--contact .pin { flex-direction: row; align-items: flex-start; gap: 24px; padding-bottom: 80px; }
-  .chapter--contact .copy--glass { flex: 1 1 0; }
-  .contact-card { width: min(380px, 44vw); flex: none; }
+  /* Contact still scrolls (the form is taller than the screen), with the copy and the form side by side; the footnote line
+     sits under the form, in its column. */
+  .chapter--contact .pin { display: grid; grid-template-columns: minmax(0, 1fr) min(380px, 44vw); gap: 8px 24px; align-items: start; padding-bottom: 80px; }
+  .chapter--contact .copy--glass { grid-column: 1; grid-row: 1; }
+  .contact-card { grid-column: 2; grid-row: 1; width: auto; }
+  .colophon { grid-column: 2; grid-row: 2; margin-top: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {
