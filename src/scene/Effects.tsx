@@ -98,11 +98,10 @@ class LiquidGlassPanels extends Effect {
 }
 
 // Which DOM element each panel follows, and its corner radius in px (kept in step with styles.css).
-const PANELS = [
+// Only the nav: it is fixed, so the canvas can never draw it a frame behind its DOM. Panels that scroll (the copy tiles
+// and the contact card) left a lagging glass ghost on fast scrolls, so they are CSS glass now; slots 2-4 stay off.
+const PANELS: { sel: string; n: string; radius: number; narrowRadius?: number }[] = [
   { sel: '.nav', n: '', radius: 14 },
-  { sel: '.contact-card', n: '2', radius: 24 },
-  { sel: '#top .copy--glass', n: '3', radius: 36, narrowRadius: 28 },
-  { sel: '#contact .copy--glass', n: '4', radius: 36, narrowRadius: 28 },
 ];
 const LENS_R = 26;
 

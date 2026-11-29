@@ -10,5 +10,6 @@ export const introElapsed = () => (startedAt < 0 ? -1 : (performance.now() - sta
 
 let ready = false;
 const subs = new Set<() => void>();
-export const setSceneReady = () => { if (!ready) { ready = true; subs.forEach(f => f()); } };
+// has-scene: CSS may hand text to the 3D labels (landscape phones) only once the scene is actually drawing them.
+export const setSceneReady = () => { if (!ready) { ready = true; document.documentElement.classList.add('has-scene'); subs.forEach(f => f()); } };
 export const onSceneReady = (f: () => void) => { if (ready) f(); else subs.add(f); return () => { subs.delete(f); }; };

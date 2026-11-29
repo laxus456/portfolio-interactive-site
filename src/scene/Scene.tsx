@@ -4,7 +4,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState, type RefObject } 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { layers } from '../content/site';
-import { story, progress, smooth, clamp01, prefersReducedMotion, finePointer } from '../scroll';
+import { story, progress, smooth, clamp01, prefersReducedMotion, finePointer, stackedLayout } from '../scroll';
 import {
   BEND, WALL_Z, COLORS, glassRuns, stubs, splices, gasSegments, GAS_ORDER_MAX, SLAB_Y, slabU, SWAP, SPHERE, PILL, END,
   stations, chapterPose, pulseU, swapState, mainSpine, handoffs, VALVE, monogram, monogramReturns, HERO_TOP_Y, ENTRY_NDC_X, HAND, V, type GasId,
@@ -204,11 +204,11 @@ function LabelProjector({ els }: { els: RefObject<(HTMLSpanElement | null)[]> })
       let x = ((v.x + 1) / 2) * size.width;
       // Labels never run off screen (phones especially): each is kept inside the viewport by the side it sits on.
       // Tech chips also keep clear of the chapter rail on desktop.
-      // Phones: near the bottom-right corner a label also keeps clear of the floating back-to-top button.
+      // Phones: near the bottom-right corner a label (tech chips included) also keeps clear of the floating back-to-top button.
       const w = (el.firstElementChild as HTMLElement | null)?.offsetWidth ?? 120, edge = 12;
       const nearButton = size.width < 1024 && ((1 - v.y) / 2) * size.height > size.height - 100;
       const right = size.width - (nearButton ? 84 : edge);
-      if (d.cls === 'tech-chip') x = Math.min(x, size.width - w - (size.width >= 1024 ? 96 : 20));
+      if (d.cls === 'tech-chip') x = Math.min(x, (nearButton ? size.width - 72 : size.width) - w - (size.width >= 1024 ? 96 : 20));
       else if (d.cls.includes('--right')) x = Math.min(x, right - w - 16);
       else if (d.cls.includes('--left')) x = Math.max(x, w + 16 + edge);
       else if (d.cls.includes('--above') || d.cls.includes('--below')) x = Math.min(Math.max(x, w / 2 + edge), right - w / 2);
@@ -322,6 +322,7 @@ function Slabs({ tier, buffer }: { tier: number; buffer?: THREE.Texture }) {
   const groups = useRef<(THREE.Group | null)[]>([]);
   const anchor = useMemo(() => new THREE.Vector3(), []);
   const glows = useMemo(() => SLAB_Y.map(() => new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: SLAB_GLOW_FRAG, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uColor: { value: COLORS.argon.clone().multiplyScalar(1.5) }, uShine: { value: 0 } } })), []);
+  const camera = useThree(st => st.camera);
   useFrame((_, dt) => {
     const a = progress(1) * (SLAB_Y.length - 1), k = 1 - Math.exp(-dt * 8), here = chapterWeight(1), s = story();
     // In the contact chapter the closing wave of light re-lights the whole stack with the rest of the circuit (peak-end).
@@ -344,7 +345,10 @@ function Slabs({ tier, buffer }: { tier: number; buffer?: THREE.Texture }) {
       const ring = rings.current[i];
       if (ring) { ring.scale.setScalar(0.25 + 2.4 * w); (ring.material as THREE.MeshBasicMaterial).opacity = here * 2.2 * w * (1 - w); }
       const passed = s.i > 1 ? 1 : s.i === 1 ? smooth(i - 0.2, i + 0.25, a) : 0;
-      glows[i].uniforms.uShine.value = Math.max(passed * (0.3 + 0.7 * here), wave);
+      // The glow shells are additive and take no fog: from the contact chapter's far end pose their thin edges alias into
+      // a wire cage, so they fade with distance the way the fog fades everything else.
+      const far = 1 - smooth(24, 46, camera.position.distanceTo(g.position));
+      glows[i].uniforms.uShine.value = Math.max(passed * (0.3 + 0.7 * here), wave) * far;
     });
   });
   const rings = useRef<(THREE.Mesh | null)[]>([]);
@@ -611,7 +615,7 @@ const Hand = lazy(() => import('./Hand'));
 // to the bore and slides left along the pipe and down, the light filling behind it (squash and stretch, slow out),
 // while the hand relaxes and sinks away (follow-through).
 function Intro() {
-  const narrow = useThree(st => st.size.width) < 1024;
+  const narrow = useThree(st => stackedLayout(st.size.width, st.size.height));
   const camera = useThree(st => st.camera);
   const place = narrow ? HAND.narrow : HAND.wide;
   const heroCurve = useMemo(() => bentPath(gasSegments.find(g => g.id === 'hero')!.pts, BEND), []);
@@ -787,6 +791,84 @@ function Dust() {
   return <points geometry={geo} material={mat} frustumCulled={false} />;
 }
 
+// The stream: one thin line of light running the whole length of the world, laid along the back wall behind the pipe
+// (never behind the copy, never close to the lens). The pipe stands in front of it, so the two slide
+// against each other with every camera move (parallax). A brighter head rides it level with the camera, casting a soft
+// pool of light on the wall and leaving a fading trail above it, so the light leads the visitor down the page; faint
+// pulses keep moving along the rest. Lime: a colour that belongs to neither the argon pipe nor the neon agents.
+// Holds still under reduced motion; ?stream=0 hides it (for comparing on a device).
+const streamOff = new URLSearchParams(location.search).get('stream') === '0';
+const SZ = WALL_Z + 0.12;
+// It swings either side of the pipe's spine (x 1.5) every 5 units of height, so it crosses behind the pipe in frame
+// on every screen, phones included, and never strays toward the copy.
+const streamCurve = new THREE.CatmullRomCurve3([
+  V(14, 8.5, SZ), V(9, 6.2, SZ), V(5.6, 2.5, SZ), V(2.6, -2.5, SZ), V(0.2, -7.5, SZ), V(3, -12.5, SZ), V(0.3, -17.5, SZ),
+  V(2.9, -22.5, SZ), V(0, -27.5, SZ), V(3.1, -32.5, SZ), V(0.2, -37.5, SZ), V(3, -42.5, SZ), V(0.4, -47.5, SZ), V(2.8, -51.5, SZ),
+  V(8, -53.4, SZ), V(15, -54, SZ), V(22, -53, SZ),
+], false, 'centripetal');
+const POOL_FRAG = /* glsl */`
+uniform vec3 uColor; uniform float uGain; varying vec2 vUv;
+void main() { float d = length(vUv - 0.5) * 2.0; gl_FragColor = vec4(uColor, pow(max(0.0, 1.0 - d), 2.2) * uGain); }`;
+const STREAM_FRAG = /* glsl */`
+uniform float uTime; uniform float uHead; uniform float uGain; uniform float uFace; uniform vec3 uColor;
+varying float vU; varying float vDist; varying float vFace;
+void main() {
+  float d = vU - uHead;
+  float head = exp(-d * d / 0.00003);
+  float trail = d < 0.0 ? exp(d / 0.05) : 0.0; // the stretch already travelled, above the head
+  float pulse = smoothstep(0.82, 1.0, sin(vU * 260.0 - uTime * 1.6)); // short beads of light running down the line
+  float level = 0.16 + 0.2 * pulse + 0.5 * trail + 1.6 * head;
+  float fog = smoothstep(2.0, 4.0, vDist) * (1.0 - smoothstep(24.0, 50.0, vDist));
+  gl_FragColor = vec4(uColor, pow(vFace, uFace) * level * fog * uGain);
+}`;
+const STREAM_VERT = /* glsl */`
+varying float vU; varying float vDist; varying float vFace;
+void main() {
+  vU = uv.x;
+  vec4 mv = modelViewMatrix * vec4(position, 1.0);
+  vDist = -mv.z; vFace = abs(dot(normalize(normalMatrix * normal), normalize(-mv.xyz)));
+  gl_Position = projectionMatrix * mv;
+}`;
+function Stream() {
+  const reduce = useMemo(prefersReducedMotion, []);
+  const camera = useThree(st => st.camera);
+  // Core: a hair-thin bright line (it blooms on tiers 1 and up). Glow: a wide soft sleeve, brightest where it faces you.
+  const parts = useMemo(() => {
+    const mat = (face: number, gain: number) => new THREE.ShaderMaterial({
+      vertexShader: STREAM_VERT, fragmentShader: STREAM_FRAG, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      uniforms: { uTime: { value: 0 }, uHead: { value: 0 }, uGain: { value: gain }, uFace: { value: face }, uColor: { value: new THREE.Color(0.78, 1, 0.36) } },
+    });
+    // Curve height at 512 even steps along it, to find the point level with the camera.
+    const ys = Array.from({ length: 512 }, (_, i) => streamCurve.getPointAt(i / 511).y);
+    return {
+      core: { geo: new THREE.TubeGeometry(streamCurve, 900, 0.014, 5, false), mat: mat(0.4, 1.1) },
+      glow: { geo: new THREE.TubeGeometry(streamCurve, 900, 0.16, 10, false), mat: mat(3, 0.045) },
+      // The pool: soft light the head casts on the wall round it.
+      pool: { geo: new THREE.PlaneGeometry(5.5, 5.5), mat: new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: POOL_FRAG, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uColor: { value: new THREE.Color(0.55, 0.85, 0.2) }, uGain: { value: 0.06 } } }) },
+      ys,
+    };
+  }, []);
+  useEffect(() => () => { [parts.core, parts.glow, parts.pool].forEach(p => { p.geo.dispose(); p.mat.dispose(); }); }, [parts]);
+  const pool = useRef<THREE.Mesh>(null);
+  const head = useRef(-1), clock = useRef(0);
+  useFrame((_, dt) => {
+    // The head sits where the line passes the camera's height, eased so it glides between chapters.
+    const want = camera.position.y - 1.2, i = parts.ys.findIndex(y => y <= want), goal = i < 0 ? 1 : i / 511;
+    head.current = head.current < 0 || reduce ? goal : head.current + (goal - head.current) * (1 - Math.exp(-dt * 3));
+    if (!reduce) clock.current += Math.min(dt, 1 / 20) * (1 + 3 * scrollSpeed());
+    for (const p of [parts.core, parts.glow]) { p.mat.uniforms.uHead.value = head.current; p.mat.uniforms.uTime.value = clock.current; }
+    if (pool.current) pool.current.position.copy(streamCurve.getPointAt(head.current)).setZ(WALL_Z + 0.04);
+  });
+  if (streamOff) return null;
+  return (
+    <group>
+      <mesh ref={pool} geometry={parts.pool.geo} material={parts.pool.mat} frustumCulled={false} />
+      <mesh geometry={parts.glow.geo} material={parts.glow.mat} frustumCulled={false} />
+      <mesh geometry={parts.core.geo} material={parts.core.mat} frustumCulled={false} />
+    </group>
+  );
+}
+
 // Camera: follows the story pose for the current scroll position, damped (slow in/out, follow-through), with a small cursor tilt.
 function Rig() {
   const { camera, size } = useThree();
@@ -801,7 +883,7 @@ function Rig() {
   }, [reduce]);
   const lastY = useRef(window.scrollY), spd = useRef(0);
   useFrame((_, dt) => {
-    const narrow = size.width < 1024, s = story();
+    const narrow = stackedLayout(size.width, size.height), s = story();
     // Scroll speed (px per second, normalised), smoothed so it rises fast and settles slowly.
     const y = window.scrollY, v = Math.min(1, Math.abs(y - lastY.current) / Math.max(dt, 1 / 120) / 4000); lastY.current = y;
     spd.current += (v - spd.current) * (v > spd.current ? 0.35 : 0.06);
@@ -854,6 +936,7 @@ function World({ tier, labelEls }: { tier: number; labelEls: RefObject<(HTMLSpan
       <Circuit radial={radial} />
       <Swap radial={radial} />
       <Dust />
+      <Stream />
       <DepthLayers />
       <Stations />
       <SphereCore />

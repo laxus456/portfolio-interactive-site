@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 176" width="360" height="176">
+  <!-- JBM monogram for the loader: the same tube runs as the neon sign the contact chapter ends on (monogram in
+       src/scene/world.ts), at 40px per world unit, so the page opens and closes on one sign. -->
+  <g fill="none" stroke="#F1ECE4" stroke-width="20" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M52 20H100V156H20V120" />
+    <path d="M136 156V20H196V84H136" />
+    <path d="M136 84H212V156H136" />
+    <path d="M252 156V20L296 96L340 20V156" />
+  </g>
+</svg>
