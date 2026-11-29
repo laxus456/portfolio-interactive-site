@@ -1,10 +1,11 @@
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { MeshTransmissionMaterial, PerformanceMonitor, RoundedBox, useFBO } from '@react-three/drei';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { layers } from '../content/site';
-import { story, progress, smooth, clamp01, prefersReducedMotion, finePointer } from '../scroll';
+import { story, progress, smooth, clamp01, prefersReducedMotion, finePointer, stackedLayout } from '../scroll';
 import {
   BEND, WALL_Z, COLORS, glassRuns, stubs, splices, gasSegments, GAS_ORDER_MAX, SLAB_Y, slabU, SWAP, SPHERE, PILL, END,
   stations, chapterPose, pulseU, swapState, mainSpine, handoffs, VALVE, monogram, monogramReturns, HERO_TOP_Y, ENTRY_NDC_X, HAND, V, type GasId,
@@ -124,8 +125,8 @@ function heroRange(): [number, number] {
   return [hitU * (1 - f), hitU + (1 - hitU) * f];
 }
 
-// JBM behaves like a real neon sign: when the light reaches it each letter strikes in turn with a stutter, then now and
-// then one tube buzzes for a moment (secondary action). The strike replays each time the visitor arrives at the end.
+// JBM behaves like a real neon sign: when the light reaches it each letter strikes in turn with a stutter, then holds
+// steady (one ignition, the page's last moment; no repeating buzz). The strike replays each time the visitor arrives at the end.
 let monoIgnitedAt = -1;
 const STRIKE: [number, number][] = [[0.06, 0.2], [0.11, 0.95], [0.19, 0.06], [0.25, 1], [0.31, 0.35], [0.36, 1]];
 function monoFlicker(t: number): number[] {
@@ -136,9 +137,7 @@ function monoFlicker(t: number): number[] {
   return [0, 1, 2].map(l => {
     const k = t - monoIgnitedAt - l * 0.3;
     if (k < 0) return 0.05;
-    if (k < 0.36) return STRIKE.find(([until]) => k < until)![1];
-    const cycle = Math.floor(t / 6.5), phase = t - cycle * 6.5;
-    return cycle % 3 === l && phase < 0.24 ? (Math.sin(phase * 150) > 0.15 ? 1 : 0.32) : 1;
+    return k < 0.36 ? STRIKE.find(([until]) => k < until)![1] : 1;
   });
 }
 function chapterWeight(i: number) {
@@ -204,11 +203,11 @@ function LabelProjector({ els }: { els: RefObject<(HTMLSpanElement | null)[]> })
       let x = ((v.x + 1) / 2) * size.width;
       // Labels never run off screen (phones especially): each is kept inside the viewport by the side it sits on.
       // Tech chips also keep clear of the chapter rail on desktop.
-      // Phones: near the bottom-right corner a label also keeps clear of the floating back-to-top button.
+      // Phones: near the bottom-right corner a label (tech chips included) also keeps clear of the floating back-to-top button.
       const w = (el.firstElementChild as HTMLElement | null)?.offsetWidth ?? 120, edge = 12;
       const nearButton = size.width < 1024 && ((1 - v.y) / 2) * size.height > size.height - 100;
-      const right = size.width - (nearButton ? 84 : edge);
-      if (d.cls === 'tech-chip') x = Math.min(x, size.width - w - (size.width >= 1024 ? 96 : 20));
+      const right = size.width - (size.width >= 1024 ? 96 : nearButton ? 84 : edge); // desktop: clear of the chapter rail
+      if (d.cls === 'tech-chip') x = Math.min(x, (nearButton ? size.width - 72 : size.width) - w - (size.width >= 1024 ? 96 : 20));
       else if (d.cls.includes('--right')) x = Math.min(x, right - w - 16);
       else if (d.cls.includes('--left')) x = Math.max(x, w + 16 + edge);
       else if (d.cls.includes('--above') || d.cls.includes('--below')) x = Math.min(Math.max(x, w / 2 + edge), right - w / 2);
@@ -318,10 +317,21 @@ void main() {
   gl_FragColor = vec4(uColor * g, g);
 }`;
 
+// A soft round light (white, so materials tint it), shared by the slab bars and the depth layers.
+let discTex: THREE.Texture | null = null;
+function softDisc() {
+  if (discTex) return discTex;
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d')!; const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  grad.addColorStop(0, 'rgba(255,255,255,1)'); grad.addColorStop(0.45, 'rgba(255,255,255,0.3)'); grad.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grad; g.fillRect(0, 0, 128, 128);
+  discTex = new THREE.CanvasTexture(c); discTex.colorSpace = THREE.SRGBColorSpace; return discTex;
+}
 function Slabs({ tier, buffer }: { tier: number; buffer?: THREE.Texture }) {
   const groups = useRef<(THREE.Group | null)[]>([]);
   const anchor = useMemo(() => new THREE.Vector3(), []);
   const glows = useMemo(() => SLAB_Y.map(() => new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: SLAB_GLOW_FRAG, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uColor: { value: COLORS.argon.clone().multiplyScalar(1.5) }, uShine: { value: 0 } } })), []);
+  const camera = useThree(st => st.camera);
   useFrame((_, dt) => {
     const a = progress(1) * (SLAB_Y.length - 1), k = 1 - Math.exp(-dt * 8), here = chapterWeight(1), s = story();
     // In the contact chapter the closing wave of light re-lights the whole stack with the rest of the circuit (peak-end).
@@ -334,7 +344,7 @@ function Slabs({ tier, buffer }: { tier: number; buffer?: THREE.Texture }) {
       g.scale.setScalar(g.scale.x + (1 + 0.05 * w - g.scale.x) * k);
       // The two slabs above the active one give their label's place to the active layer's rising chips.
       const clear = a - i > 0.4 ? smooth(2.4, 3, a - i) : 1;
-      setLabel(`slab-${i}`, g.localToWorld(anchor.set(1.85, 0, 1.15)), here * (0.35 + 0.65 * w) * clear, w > 0.6);
+      setLabel(`slab-${i}`, g.localToWorld(anchor.set(1.85, 0, 1.15)), here * (0.6 + 0.4 * w) * clear, w > 0.6); // ≥0.6: readable, not just present
       // Once the beam is through the glass, that layer's technologies rise out beside it, one after another (staggering).
       layers[i].tech.forEach((_, k) => {
         const show = smooth(0.4 + k * 0.06, 0.7 + k * 0.06, w);
@@ -344,10 +354,16 @@ function Slabs({ tier, buffer }: { tier: number; buffer?: THREE.Texture }) {
       const ring = rings.current[i];
       if (ring) { ring.scale.setScalar(0.25 + 2.4 * w); (ring.material as THREE.MeshBasicMaterial).opacity = here * 2.2 * w * (1 - w); }
       const passed = s.i > 1 ? 1 : s.i === 1 ? smooth(i - 0.2, i + 0.25, a) : 0;
-      glows[i].uniforms.uShine.value = Math.max(passed * (0.3 + 0.7 * here), wave);
+      // The glow shells are additive and take no fog: from the contact chapter's far end pose their thin edges alias into
+      // a wire cage, so they fade with distance the way the fog fades everything else.
+      const far = 1 - smooth(24, 46, camera.position.distanceTo(g.position));
+      glows[i].uniforms.uShine.value = Math.max(passed * (0.3 + 0.7 * here), wave) * far;
+      // In their place, far off, each slab the wave relights reads as one soft bar of argon (no thin edges to alias).
+      const bar = bars.current[i];
+      if (bar) { bar.position.copy(g.position); (bar.material as THREE.SpriteMaterial).opacity = wave * (1 - far) * 0.9; }
     });
   });
-  const rings = useRef<(THREE.Mesh | null)[]>([]);
+  const rings = useRef<(THREE.Mesh | null)[]>([]), bars = useRef<(THREE.Sprite | null)[]>([]);
   const ringGeo = useMemo(() => new THREE.RingGeometry(0.92, 1, 64), []);
   return <>{SLAB_Y.map((y, i) => (
     <group key={i}>
@@ -355,6 +371,9 @@ function Slabs({ tier, buffer }: { tier: number; buffer?: THREE.Texture }) {
         <RoundedBox args={[3.4, 0.16, 2.2]} radius={0.07} smoothness={4}><LiquidGlass tier={tier} buffer={buffer} /></RoundedBox>
         <RoundedBox args={[3.4, 0.16, 2.2]} radius={0.07} smoothness={4} scale={1.01} material={glows[i]} renderOrder={5} />
       </group>
+      <sprite ref={el => { bars.current[i] = el; }} scale={[5.4, 1.2, 1]}>
+        <spriteMaterial map={softDisc()} color={COLORS.argon.clone().multiplyScalar(1.4)} transparent opacity={0} blending={THREE.AdditiveBlending} depthWrite={false} fog={false} toneMapped={false} />
+      </sprite>
       <mesh ref={el => { rings.current[i] = el; }} geometry={ringGeo} position={[1.5, y + 0.1, 0]} rotation={[-Math.PI / 2, 0, 0]}>
         <meshBasicMaterial color={COLORS.argon.clone().multiplyScalar(1.6)} transparent opacity={0} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} side={THREE.DoubleSide} />
       </mesh>
@@ -407,7 +426,9 @@ function Swap({ radial }: { radial: number }) {
       arr[j * 3] = o.x + v.x * ph * 0.6; arr[j * 3 + 1] = o.y + v.y * ph * 0.5 - 1.6 * ph * ph; arr[j * 3 + 2] = o.z + v.z * ph * 0.6;
     }
     sparks.geo.attributes.position.needsUpdate = true;
-    if (old.current) setLabel('old', old.current.localToWorld(anchor.set(0.3, -len / 2 - 0.2, 0)), chapterWeight(3) * (0.4 + 0.6 * s.oldOpacity));
+    // Its label goes with it: gone by the time the old segment has lifted out of the line.
+    const leaving = 1 - smooth(0.14, 0.4, progress(3));
+    if (old.current) setLabel('old', old.current.localToWorld(anchor.set(0.3, -len / 2 - 0.2, 0)), chapterWeight(3) * leaving);
     if (next.current) { next.current.visible = s.newVisible; next.current.position.copy(s.newPos); next.current.scale.y = s.newScaleY; }
     setRange(m.newGas, 0, 1, s.seated ? 1.5 * (0.3 + 0.7 * chapterWeight(3)) : 0); setRange(m.newHalo, 0, 1, s.seated ? 1 : 0);
     const flash = 1 + 2.5 * s.flash;
@@ -440,8 +461,10 @@ function SphereCore() {
   const core = useMemo(() => new THREE.MeshBasicMaterial({ color: COLORS.neon.clone(), toneMapped: false }), []);
   const halo = useMemo(() => { const h = haloMat(COLORS.neon, 0.3); setRange(h, 0, 1, 1); return h; }, []);
   useFrame(({ clock }) => {
-    const breathe = 1 + 0.12 * Math.sin(clock.elapsedTime * 1.6); // slow breathing core (secondary action)
-    core.color.copy(COLORS.neon).multiplyScalar((0.45 + 0.9 * chapterWeight(4)) * breathe);
+    // At the end the closing wave leaves it a breathing ember, dimmer than the sign: the peak's marker in the long view.
+    const end = story().i === 5 ? smooth(0.35, 0.8, progress(5)) : 0;
+    const w = chapterWeight(4), breathe = 1 + 0.14 * Math.max(w, end) * Math.sin(clock.elapsedTime * 1.6); // slow breathing core (secondary action)
+    core.color.copy(COLORS.neon).multiplyScalar((0.45 + 0.9 * w + 0.55 * end) * breathe);
   });
   return (
     <group position={SPHERE.center}>
@@ -453,21 +476,78 @@ function SphereCore() {
 function SphereGlass({ tier, buffer }: { tier: number; buffer?: THREE.Texture }) {
   return <mesh position={SPHERE.center}><sphereGeometry args={[SPHERE.r, 64, 64]} /><LiquidGlass tier={tier} buffer={buffer} ca={0.06} thickness={0.55} tint="#fff1ea" /></mesh>;
 }
-// The button's neon: "Get in touch" glowing inside the glass, so the glass bends it.
+// The pill's neon: "Get in touch" lit like the JBM sign, lying on the pill's front face in the pill's own perspective
+// (inside the glass the refraction smeared it at the end's distance). It renders inside the glass group, so it is hidden
+// while the transmission pass captures the scene: the glass never refracts a second, distorted copy of it. PillLabel lays
+// an invisible button over the pill, so it is a real control; hovering it brightens the neon.
+let pillHot = false;
 function PillGas() {
+  const gl = useThree(st => st.gl);
+  const tex = useMemo(() => {
+    const c = document.createElement('canvas'); c.width = 2048; c.height = 512;
+    const g = c.getContext('2d')!;
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = gl.capabilities.getMaxAnisotropy();
+    const draw = () => {
+      g.clearRect(0, 0, 2048, 512);
+      g.font = '900 300px "Big Shoulders Display", "Arial Narrow", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.shadowColor = '#4F7BFF'; g.shadowBlur = 60; g.fillStyle = '#9FB6FF';
+      for (let k = 0; k < 2; k++) g.fillText('GET IN TOUCH', 1024, 268);
+      g.shadowBlur = 0; g.fillStyle = '#EAF0FF'; g.fillText('GET IN TOUCH', 1024, 268);
+      t.needsUpdate = true;
+    };
+    draw(); document.fonts?.ready.then(draw); // redrawn once the display face has loaded
+    return t;
+  }, [gl]);
+  const mat = useMemo(() => new THREE.MeshBasicMaterial({ map: tex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }), [tex]);
+  const hot = useRef(0);
+  useFrame((_, dt) => {
+    hot.current += ((pillHot ? 1 : 0) - hot.current) * (1 - Math.exp(-dt * 10));
+    mat.color.setScalar(0.5 + 1.3 * chapterWeight(5) + 0.7 * hot.current);
+  });
+  return <mesh position={[PILL.center.x, PILL.center.y, PILL.center.z + PILL.size[2] / 2 + 0.02]} material={mat}><planeGeometry args={[2.3, 0.575]} /></mesh>;
+}
+
+// The pill's body light: a soft argon glow inside the glass (outside the glass group, so the glass refracts it), which
+// is what makes the clear pill visible at all; the words ride on its front face (PillGas).
+function PillGlow() {
   const tex = useMemo(() => {
     const c = document.createElement('canvas'); c.width = 1024; c.height = 256;
     const g = c.getContext('2d')!;
-    g.font = '900 150px "Big Shoulders Display", "Arial Narrow", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.shadowColor = '#4F7BFF'; g.shadowBlur = 38; g.fillStyle = '#9FB6FF';
-    for (let k = 0; k < 2; k++) g.fillText('GET IN TOUCH', 512, 134);
-    g.shadowBlur = 0; g.fillStyle = '#EAF0FF'; g.fillText('GET IN TOUCH', 512, 134);
+    g.shadowColor = '#4F7BFF'; g.shadowBlur = 70; g.fillStyle = 'rgba(79, 123, 255, 0.45)';
+    g.beginPath(); g.roundRect(150, 84, 724, 88, 44); g.fill();
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
   }, []);
   const mat = useMemo(() => new THREE.MeshBasicMaterial({ map: tex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }), [tex]);
-  useFrame(() => { mat.color.setScalar(0.5 + 1.3 * chapterWeight(5)); });
+  useFrame(() => { mat.color.setScalar(0.4 + 1.0 * chapterWeight(5)); });
   return <mesh position={PILL.center} material={mat}><planeGeometry args={[2.3, 0.575]} /></mesh>;
 }
+
+// The pill as a real button: an invisible hit area projected onto the pill every frame and sized to it (the words are the
+// 3D neon in PillGas). It sits above the page's shade (a portal on body), and is live once the camera has pulled back and
+// the pill lies clear of the copy and the form. Pressing it puts the visitor in the form's first field. It duplicates the
+// form for pointer users only (tabIndex -1, aria-hidden), so assistive tech keeps the one real form.
+let pillButton: HTMLButtonElement | null = null;
+function PillLabel() {
+  const { camera, size } = useThree();
+  const tmp = useMemo(() => ({ c: new THREE.Vector3(), a: new THREE.Vector3(), b: new THREE.Vector3() }), []);
+  useFrame(() => {
+    const el = pillButton; if (!el) return;
+    const w = chapterWeight(5) * smooth(0.45, 0.7, progress(5));
+    tmp.c.copy(PILL.center).project(camera);
+    const on = w > 0.02 && tmp.c.z < 1;
+    el.style.opacity = on ? String(w) : '0';
+    el.style.pointerEvents = on && w > 0.5 ? 'auto' : 'none';
+    if (!on) return;
+    // Sized to the pill as the camera sees it (its two ends, projected).
+    tmp.a.copy(PILL.center).setX(PILL.center.x - PILL.size[0] / 2).project(camera);
+    tmp.b.copy(PILL.center).setX(PILL.center.x + PILL.size[0] / 2).project(camera);
+    const width = Math.hypot((tmp.b.x - tmp.a.x) / 2 * size.width, (tmp.b.y - tmp.a.y) / 2 * size.height);
+    el.style.width = `${width.toFixed(1)}px`; el.style.height = `${Math.max(44, width * 0.3).toFixed(1)}px`;
+    el.style.transform = `translate3d(${((tmp.c.x + 1) / 2) * size.width}px, ${((1 - tmp.c.y) / 2) * size.height}px, 0) translate(-50%, -50%)`;
+  });
+  return null;
+}
+const focusForm = () => document.querySelector<HTMLInputElement>('.contact-card input[name="name"]')?.focus();
 
 // Agents: tool satellites orbit the core on tilted paths; a beam pulses from the core to each (secondary action).
 function Satellites() {
@@ -568,13 +648,7 @@ function Comet() {
 // Depth for parallax you can see. Far: out-of-focus neon on a wall well behind the circuit (it slides slowly).
 // Near: soft lights just in front of the camera's path (they rush past). Speeds come from where they sit.
 function DepthLayers() {
-  const disc = useMemo(() => {
-    const c = document.createElement('canvas'); c.width = c.height = 128;
-    const g = c.getContext('2d')!; const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-    grad.addColorStop(0, 'rgba(255,255,255,1)'); grad.addColorStop(0.45, 'rgba(255,255,255,0.3)'); grad.addColorStop(1, 'rgba(255,255,255,0)');
-    g.fillStyle = grad; g.fillRect(0, 0, 128, 128);
-    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
-  }, []);
+  const disc = softDisc();
   const far = useMemo(() => {
     let seed = 11; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
     return Array.from({ length: 16 }, (_, i) => {
@@ -611,7 +685,7 @@ const Hand = lazy(() => import('./Hand'));
 // to the bore and slides left along the pipe and down, the light filling behind it (squash and stretch, slow out),
 // while the hand relaxes and sinks away (follow-through).
 function Intro() {
-  const narrow = useThree(st => st.size.width) < 1024;
+  const narrow = useThree(st => stackedLayout(st.size.width, st.size.height));
   const camera = useThree(st => st.camera);
   const place = narrow ? HAND.narrow : HAND.wide;
   const heroCurve = useMemo(() => bentPath(gasSegments.find(g => g.id === 'hero')!.pts, BEND), []);
@@ -768,14 +842,18 @@ function Stations() {
   return null;
 }
 
-// Floating dust catching the light: near the camera it drifts past fast, far back it barely moves (parallax).
+// Floating dust catching the light: near the camera it drifts past fast, far back it barely moves (parallax). It stirs
+// only when the page scrolls (its drift is driven by scroll, not time), so a still page is still; far specks fade out,
+// so the end's long view up the circuit is not a bunched cloud.
 function Dust() {
+  const reduce = useMemo(prefersReducedMotion, []);
   const mat = useMemo(() => new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uTime: { value: 0 } },
-    vertexShader: /* glsl */`uniform float uTime; attribute float aSize;
+    vertexShader: /* glsl */`uniform float uTime; attribute float aSize; varying float vNear;
       void main() { vec3 p = position; p.y += sin(uTime * 0.18 + p.x * 1.7) * 0.25; p.x += cos(uTime * 0.13 + p.y) * 0.12;
-        vec4 mv = modelViewMatrix * vec4(p, 1.0); gl_PointSize = min(7.0, aSize * (160.0 / -mv.z)); gl_Position = projectionMatrix * mv; }`,
-    fragmentShader: /* glsl */`void main() { float d = length(gl_PointCoord - 0.5); if (d > 0.5) discard; gl_FragColor = vec4(vec3(0.7, 0.8, 1.0), (0.5 - d) * 0.4); }`,
+        vec4 mv = modelViewMatrix * vec4(p, 1.0); vNear = 1.0 - smoothstep(18.0, 40.0, -mv.z);
+        gl_PointSize = min(7.0, aSize * (160.0 / -mv.z)); gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: /* glsl */`varying float vNear; void main() { float d = length(gl_PointCoord - 0.5); if (d > 0.5) discard; gl_FragColor = vec4(vec3(0.7, 0.8, 1.0), (0.5 - d) * 0.4 * vNear); }`,
   }), []);
   const geo = useMemo(() => {
     let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
@@ -783,7 +861,7 @@ function Dust() {
     for (let i = 0; i < n; i++) { pos[i * 3] = -6 + rnd() * 16; pos[i * 3 + 1] = 7 - rnd() * 70; pos[i * 3 + 2] = -0.3 + rnd() * 6.5; size[i] = 0.6 + rnd() * 1.6; }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('aSize', new THREE.BufferAttribute(size, 1)); return g;
   }, []);
-  useFrame(({ clock }) => { mat.uniforms.uTime.value = clock.elapsedTime; });
+  useFrame(() => { mat.uniforms.uTime.value = reduce ? 0 : window.scrollY * 0.004; });
   return <points geometry={geo} material={mat} frustumCulled={false} />;
 }
 
@@ -801,7 +879,7 @@ function Rig() {
   }, [reduce]);
   const lastY = useRef(window.scrollY), spd = useRef(0);
   useFrame((_, dt) => {
-    const narrow = size.width < 1024, s = story();
+    const narrow = stackedLayout(size.width, size.height), s = story();
     // Scroll speed (px per second, normalised), smoothed so it rises fast and settles slowly.
     const y = window.scrollY, v = Math.min(1, Math.abs(y - lastY.current) / Math.max(dt, 1 / 120) / 4000); lastY.current = y;
     spd.current += (v - spd.current) * (v > spd.current ? 0.35 : 0.06);
@@ -858,7 +936,6 @@ function World({ tier, labelEls }: { tier: number; labelEls: RefObject<(HTMLSpan
       <Stations />
       <SphereCore />
       <Satellites />
-      <PillGas />
       <Comet />
       {introSeen || prefersReducedMotion() ? <ReadySignal /> : <Intro />}
       <Valve />
@@ -867,8 +944,11 @@ function World({ tier, labelEls }: { tier: number; labelEls: RefObject<(HTMLSpan
         <Slabs tier={tier} buffer={buffer} />
         <SphereGlass tier={tier} buffer={buffer} />
         <PillGlass tier={tier} buffer={buffer} />
+        <PillGas />{/* in the glass group: hidden from the transmission pass, so the pill never refracts its own words */}
       </group>
+      <PillGlow />
       <LabelProjector els={labelEls} />
+      <PillLabel />
     </>
   );
 }
@@ -897,6 +977,8 @@ export default function Scene() {
         {labelDefs.map((d, i) => (
           <span key={d.id} className="label-anchor" ref={el => { labelEls.current[i] = el; }}><span className={d.cls}>{d.text}</span></span>
         ))}
+        {createPortal(<button type="button" className="pill-cta" tabIndex={-1} aria-hidden="true" ref={el => { pillButton = el; }} onClick={focusForm}
+          onPointerEnter={() => { pillHot = true; }} onPointerLeave={() => { pillHot = false; }}>Get in touch</button>, document.body)}
       </div>
     </div>
   );

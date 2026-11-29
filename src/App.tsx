@@ -140,24 +140,51 @@ function ContactForm() {
 
 const railLabels = ['Intro', ...nav.map(n => n.label), 'Contact'];
 
-// First visit only: the name, a counter and one line of argon light fill while the 3D loads (fonts, the scene chunk,
-// the first frames), then the panel lifts and hands over to the intro. Capped so a slow device is never held back.
-function Loader({ onDone }: { onDone: () => void }) {
-  const num = useRef<HTMLSpanElement>(null), bar = useRef<HTMLSpanElement>(null);
+// The loader's centrepiece: ReactDrops' liquid glass logo (src/loader, ReactDrops Component License 1.0). A drop of
+// glass forms over the JBM sign, then a second drop opens into the full name. Its own chunk, fetched only on a first visit.
+const LiquidGlassLogo = lazy(() => import('./loader/liquid-glass-logo').then(m => ({ default: m.LiquidGlassLogo })));
+const REVEAL_SPEED = 1.3, REVEAL_MS = 3300 / REVEAL_SPEED; // its scripted sequence is 3.3s at speed 1
+
+// First visit only: the glass reveal of the name plays while the 3D chunk downloads, with one line of argon light
+// filling below it; then the panel lifts and hands over to the intro. The 3D scene itself (its WebGL context, shader
+// compiles and first frames) mounts only once the reveal has finished and the name holds still (onRevealed): run together
+// they fought over the GPU and the reveal stuttered. The panel waits for the reveal and the scene,
+// never past 9 seconds, and any tap, key, wheel or touch skips it at once (user control).
+function Loader({ onDone, onRevealed }: { onDone: () => void; onRevealed: () => void }) {
+  const bar = useRef<HTMLSpanElement>(null), root = useRef<HTMLDivElement>(null), finishedAt = useRef(0);
   const [leaving, setLeaving] = useState(false);
+  // Sized once for the screen it opens on: the name stays on one line from a 320px phone up.
+  const [fontSize] = useState(() => Math.round(Math.min(72, Math.max(24, window.innerWidth * 0.07))));
   useEffect(() => {
     history.scrollRestoration = 'manual'; window.scrollTo(0, 0); lockScroll(true);
-    let target = 0.12, shown = 0, raf = 0, exit = 0, done = false;
-    const t0 = performance.now(), bump = (v: number) => { target = Math.max(target, v); };
+    let target = 0.12, shown = 0, raf = 0, exit = 0, done = false, revealAt = 0, last = performance.now(), told = false;
+    finishedAt.current = 0;
+    let skipped = false;
+    const skip = () => { skipped = true; };
+    const skipOn = ['pointerdown', 'keydown', 'wheel', 'touchstart'] as const;
+    skipOn.forEach(e => window.addEventListener(e, skip, { passive: true }));
+    const t0 = last, bump = (v: number) => { target = Math.max(target, v); };
+    const still = prefersReducedMotion();
     document.fonts?.ready.then(() => bump(0.35));
     loadScene().then(() => bump(0.7), () => bump(1));
     const off = onSceneReady(() => bump(1));
     const tick = (now: number) => {
-      if (now - t0 > 9000) bump(1);
-      shown = target === 1 && shown > 0.995 ? 1 : shown + (target - shown) * 0.07;
-      if (num.current) num.current.textContent = String(Math.round(shown * 100)).padStart(3, '0');
+      // Eased per second, not per frame: a device drawing a few frames a second still fills the line on time.
+      const cap = now - t0 > 9000, k = 1 - Math.exp(-(now - last) / 1000 * 4.2); last = now;
+      // The line moves with the reveal (it never parks while the name forms), then fills as the scene draws.
+      if (revealAt) bump(0.15 + 0.6 * Math.min(1, (now - revealAt) / REVEAL_MS));
+      if (cap || skipped) { bump(1); shown = 1; }
+      else shown = target === 1 && shown > 0.995 ? 1 : shown + (target - shown) * k;
       if (bar.current) bar.current.style.transform = `scaleX(${shown})`;
-      if (shown === 1 && now - t0 > 1100) {
+      if (!revealAt && root.current?.querySelector('[data-liquid-glass-ready]')) revealAt = now;
+      // The reveal is over when it says so (onFinish), whatever the frame rate. One that cannot run (no WebGL2: the
+      // component shows its still fallback) or never started is not waited for.
+      const fallback = !!root.current?.querySelector('.liquid-glass-logo-fallback');
+      const revealed = still || fallback || skipped || finishedAt.current > 0 || (!revealAt && now - t0 > 4000);
+      if ((revealed || cap) && !told) { told = true; onRevealed(); }
+      // A beat on the finished name before the panel lifts, even when the scene is already waiting.
+      const read = !finishedAt.current || now - finishedAt.current > 450;
+      if (skipped || (shown === 1 && now - t0 > 1100 && ((revealed && read) || cap))) {
         done = true; setLeaving(true); lockScroll(false); startIntro();
         exit = window.setTimeout(onDone, 1000);
         return;
@@ -165,13 +192,19 @@ function Loader({ onDone }: { onDone: () => void }) {
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
-    return () => { cancelAnimationFrame(raf); clearTimeout(exit); off(); if (!done) lockScroll(false); };
-  }, [onDone]);
+    return () => { cancelAnimationFrame(raf); clearTimeout(exit); off(); skipOn.forEach(e => window.removeEventListener(e, skip)); if (!done) lockScroll(false); };
+  }, [onDone, onRevealed]);
   return (
-    <div className={`loader${leaving ? ' is-leaving' : ''}`} role="status" aria-label="Loading">
-      <span className="loader__name" aria-hidden="true">Jan Benjamin Mesina</span>
+    <div className={`loader${leaving ? ' is-leaving' : ''}`} ref={root} role="status" aria-label="Loading">
+      <div className="loader__logo">
+        <Suspense fallback={null}>
+          <LiquidGlassLogo logo="/jbm.svg" mark="logo" text={person.name.toUpperCase()} ending="wordmark" aria-label={person.name}
+            fontFamily={'"Big Shoulders Display", "Arial Narrow", sans-serif'} fontWeight={900} fontStretch="normal" fontSize={fontSize}
+            letterSpacing={0.005} markGap={0.3} logoColor="#F1ECE4" textColor="#F1ECE4" tileColor="#0A1022" background="#0D0E12" maxDpr={1.25} decay={0.7} speed={REVEAL_SPEED}
+            onFinish={() => { finishedAt.current = performance.now(); }} />
+        </Suspense>
+      </div>
       <span className="loader__bar" aria-hidden="true"><span ref={bar} /></span>
-      <span className="loader__num" ref={num} aria-hidden="true">000</span>
     </div>
   );
 }
@@ -188,12 +221,13 @@ export default function App() {
   const [showScene, setShowScene] = useState(false);
   const [loading, setLoading] = useState(() => !introSeen && hasWebGL());
   const finishLoading = useCallback(() => setLoading(false), []);
+  const mountScene = useCallback(() => setShowScene(true), []);
   useSmoothScroll();
   useGlassLean();
   useEffect(() => startTimeline(), []);
   useEffect(() => {
     if (!hasWebGL()) return;
-    if (loading) { setShowScene(true); return; } // the loader is up: fetch the 3D at once
+    if (loading) return; // the loader mounts the scene itself, once its reveal has played (mountScene)
     // Text paints first; the 3D chunk loads once the browser is idle (Doherty threshold).
     const idle = window.requestIdleCallback ?? ((cb: () => void) => window.setTimeout(cb, 200));
     idle(() => setShowScene(true));
@@ -207,7 +241,7 @@ export default function App() {
         <ul className="nav__links">{nav.map(n => <li key={n.href}><a href={n.href}>{n.label}</a></li>)}</ul>
         <a className="btn btn--primary" href="#contact">Get in touch</a>
       </nav>
-      {loading && <Loader onDone={finishLoading} />}
+      {loading && <Loader onDone={finishLoading} onRevealed={mountScene} />}
       {showScene && <Suspense fallback={null}><Scene /></Suspense>}
       <nav className={`rail${tl.pastHero ? ' is-on' : ''}`} aria-label="Chapters">
         <ol>{railLabels.map((l, i) => (
@@ -222,7 +256,7 @@ export default function App() {
         <svg className="to-top__ring" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22.5" /></svg>
         <svg className="to-top__arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" fill="none" /></svg>
       </button>
-      <main>
+      <main className={tl.chapter === 0 || tl.chapter === 5 ? 'shade-light' : undefined}>{/* glass-tile chapters need little shade */}
         <Chapter id="top" index={0} height="200svh" variant="hero" label="top-h" glass>
           <h1 id="top-h">{first} {rest.slice(0, -1).join(' ')}<br />{rest.at(-1)}</h1>
           <p className="lead">{person.role}</p>

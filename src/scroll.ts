@@ -99,5 +99,9 @@ export function scrollToLayer(i: number) {
   scrollToY(b.top + ((i + 0.5) / LAYER_COUNT) * Math.max(1, b.height - vh));
 }
 
+// Phones and tablets held upright stack the copy over the 3D. A phone on its side is too short for that, so it keeps the
+// desktop composition (copy left, subject right), compacted. Keep in sync with the media queries in styles.css.
+export const stackedLayout = (w: number, h: number) => w < 1024 && !(w > h && h <= 540);
+
 export const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 export const finePointer = () => window.matchMedia('(pointer: fine)').matches;
