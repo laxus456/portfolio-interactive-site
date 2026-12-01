@@ -86,13 +86,14 @@ function useNavHidden() {
 
 // A chapter is a tall section whose content stays pinned while scroll plays its 3D moment.
 // glass: the copy sits on a thick liquid-glass tile (the WebGL pass refracts the scene under it; see Effects.tsx).
-function Chapter({ id, index, height, variant, label, children, aside, glass }: { id: string; index: number; height: string; variant?: string; label: string; children: ReactNode; aside?: ReactNode; glass?: boolean }) {
+// height: in svh, counted against --svh (scroll.ts holds it steady while the phone keyboard is up).
+function Chapter({ id, index, height, variant, label, children, aside, glass }: { id: string; index: number; height: number; variant?: string; label: string; children: ReactNode; aside?: ReactNode; glass?: boolean }) {
   const tl = useTimeline();
   const [mounted, setMounted] = useState(false);
   useEffect(() => { const f = requestAnimationFrame(() => setMounted(true)); return () => cancelAnimationFrame(f); }, []);
   const isIn = mounted && tl.inView[index];
   return (
-    <section id={id} className={`chapter${variant ? ` chapter--${variant}` : ''}${isIn ? ' is-in' : ''}`} style={{ '--h': height } as CSSProperties} aria-labelledby={label}>
+    <section id={id} className={`chapter${variant ? ` chapter--${variant}` : ''}${isIn ? ' is-in' : ''}`} style={{ '--h': `calc(${height} * var(--svh))` } as CSSProperties} aria-labelledby={label}>
       <div className="pin"><div className={`copy${glass ? ' copy--glass' : ''}`}>{children}</div>{aside}</div>
     </section>
   );
@@ -257,7 +258,7 @@ export default function App() {
         <svg className="to-top__arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" fill="none" /></svg>
       </button>
       <main className={tl.chapter === 0 || tl.chapter === 5 ? 'shade-light' : undefined}>{/* glass-tile chapters need little shade */}
-        <Chapter id="top" index={0} height="200svh" variant="hero" label="top-h" glass>
+        <Chapter id="top" index={0} height={200} variant="hero" label="top-h" glass>
           <h1 id="top-h">{first} {rest.slice(0, -1).join(' ')}<br />{rest.at(-1)}</h1>
           <p className="lead">{person.role}</p>
           <div className="actions">
@@ -267,7 +268,7 @@ export default function App() {
           <p className="scroll-cue" aria-hidden="true"><span />Scroll</p>
         </Chapter>
 
-        <Chapter id="skills" index={1} height="340svh" label="skills-h">
+        <Chapter id="skills" index={1} height={340} label="skills-h">
           <h2 id="skills-h">{copy.skills.title}</h2>
           <p className="lead">{copy.skills.body}</p>
           <ul className="layers">
@@ -283,13 +284,13 @@ export default function App() {
           </ul>
         </Chapter>
 
-        <Chapter id="request" index={2} height="320svh" variant="wipe" label="request-h">
+        <Chapter id="request" index={2} height={320} variant="wipe" label="request-h">
           <h2 id="request-h">{copy.request.title}</h2>
           <p className="lead">{copy.request.body}</p>
           <ol className="sr-only" aria-label="Services the request passes through">{copy.request.steps.map(st => <li key={st}>{st}</li>)}</ol>
         </Chapter>
 
-        <Chapter id="upgrades" index={3} height="280svh" variant="long" label="upgrades-h">
+        <Chapter id="upgrades" index={3} height={280} variant="long" label="upgrades-h">
           <h2 id="upgrades-h">{copy.upgrades.title}</h2>
           <p className="lead">{copy.upgrades.body}</p>
           <ul className={`stats${tl.seated ? ' is-seated' : ''}`}>
@@ -305,12 +306,12 @@ export default function App() {
           </ul>
         </Chapter>
 
-        <Chapter id="agents" index={4} height="280svh" variant="neon" label="agents-h">
+        <Chapter id="agents" index={4} height={280} variant="neon" label="agents-h">
           <h2 id="agents-h">{copy.agents.lead} <span className="accent">{copy.agents.title}</span></h2>
           <p className="lead">{copy.agents.body}</p>
         </Chapter>
 
-        <Chapter id="contact" index={5} height="240svh" variant="contact" label="contact-h" glass
+        <Chapter id="contact" index={5} height={240} variant="contact" label="contact-h" glass
           aside={<><ContactForm /><p className="colophon">© 2026 {person.name}{/* phones: the floating back-to-top steps away here so it never covers the form */}<button type="button" className="colophon__top" onClick={() => scrollToY(0)}>Back to top</button></p></>}>
           <h2 id="contact-h">{copy.contact.title}</h2>
           <p className="lead">{copy.contact.body}</p>
