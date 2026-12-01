@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import Lenis from 'lenis';
 import { person, nav, layers, upgrades, copy, contactLinks } from './content/site';
-import { startTimeline, useTimeline, scrollToLayer, scrollToChapter, scrollToY, setLenis, lockScroll, prefersReducedMotion, finePointer } from './scroll';
+import { startTimeline, useTimeline, scrollToLayer, scrollToChapter, scrollToY, setLenis, tickScroll, lockScroll, prefersReducedMotion, finePointer } from './scroll';
 import { introSeen, startIntro, onSceneReady } from './intro';
 import type { ContactIcon } from './content/site';
 
@@ -23,7 +23,7 @@ function useSmoothScroll() {
     const lenis = new Lenis({ lerp: 0.09, anchors: true });
     setLenis(lenis);
     let frame = 0;
-    const raf = (t: number) => { lenis.raf(t); frame = requestAnimationFrame(raf); };
+    const raf = (t: number) => { tickScroll(t); frame = requestAnimationFrame(raf); }; // the 3D frame may step it first
     frame = requestAnimationFrame(raf);
     return () => { cancelAnimationFrame(frame); setLenis(null); lenis.destroy(); };
   }, []);

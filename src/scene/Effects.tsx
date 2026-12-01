@@ -3,7 +3,7 @@ import { Effect, EffectAttribute } from 'postprocessing';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo } from 'react';
 import { Uniform, Vector2, Vector4 } from 'three';
-import { finePointer, prefersReducedMotion } from '../scroll';
+import { finePointer, prefersReducedMotion, smoothScrolling, tickScroll } from '../scroll';
 
 // Real liquid glass on the WebGL frame (the technique of the glass lens study), in two forms:
 // - four panels under DOM elements (the nav, the contact card, the two copy tiles): inside each rounded rectangle the
@@ -98,10 +98,16 @@ class LiquidGlassPanels extends Effect {
 }
 
 // Which DOM element each panel follows, and its corner radius in px (kept in step with styles.css).
-// Only the nav: it is fixed, so the canvas can never draw it a frame behind its DOM. Panels that scroll (the copy tiles
-// and the contact card) left a lagging glass ghost on fast scrolls, so they are CSS glass now; slots 2-4 stay off.
-const PANELS: { sel: string; n: string; radius: number; narrowRadius?: number }[] = [
-  { sel: '.nav', n: '', radius: 14 },
+// The nav is fixed, so the canvas can never draw it a frame behind its DOM. Panels that scroll (the copy tiles and the
+// contact card) stay in step only while scroll itself runs in the frame loop: on desktop, Lenis is ticked (tickScroll)
+// before the panels read their DOM. Touch scroll moves the page on the compositor ahead of the canvas and left a lagging
+// glass ghost, so on touch screens those three stay CSS glass and slots 2-4 stay off.
+type Panel = { sel: string; n: string; radius: number; narrowRadius?: number };
+const NAV_PANEL: Panel = { sel: '.nav', n: '', radius: 14 };
+const SCROLLING_PANELS: Panel[] = [
+  { sel: '.contact-card', n: '2', radius: 24 },
+  { sel: '#top .copy--glass', n: '3', radius: 36, narrowRadius: 28 },
+  { sel: '#contact .copy--glass', n: '4', radius: 36, narrowRadius: 28 },
 ];
 const LENS_R = 26;
 
@@ -111,11 +117,13 @@ export default function Effects() {
   const { size } = useThree();
   const still = useMemo(prefersReducedMotion, []);
   const lensOk = useMemo(() => finePointer() && !still, [still]);
+  const panels = useMemo(() => (smoothScrolling() ? [NAV_PANEL, ...SCROLLING_PANELS] : [NAV_PANEL]), []);
   // Pointer and lens state (CSS px). The lens follows on springs whose x and y settle at different rates, so its path
   // curves (arcs); a press squashes it and a link, button or field under the pointer swells it (the study's motion).
   const lens = useMemo(() => ({ px: 0, py: 0, in: false, hover: false, down: false, x: 0, y: 0, vx: 0, vy: 0, dx: 1, dy: 0, str: 0, size: 0, sv: 0, placed: false }), []);
   useEffect(() => {
     document.documentElement.classList.add('gl-glass');
+    document.documentElement.classList.toggle('gl-panels', panels.length > 1); // styles.css thins the tiles' CSS glass
     const move = (e: PointerEvent) => {
       if (e.pointerType !== 'mouse') { lens.in = false; return; }
       lens.px = e.clientX; lens.py = e.clientY; lens.in = true;
@@ -128,13 +136,15 @@ export default function Effects() {
     window.addEventListener('pointerdown', down);
     window.addEventListener('pointerup', up);
     return () => {
-      document.documentElement.classList.remove('gl-glass');
+      document.documentElement.classList.remove('gl-glass', 'gl-panels');
       window.removeEventListener('pointermove', move); document.removeEventListener('pointerout', leave);
       window.removeEventListener('pointerdown', down); window.removeEventListener('pointerup', up);
     };
-  }, [lens]);
+  }, [lens, panels]);
 
   useFrame(({ clock }, delta) => {
+    const now = document.timeline.currentTime; // this frame's rAF time, the same value Lenis's own loop is given
+    tickScroll(typeof now === 'number' ? now : performance.now());
     const u = glass.uniforms, dt = Math.min(delta, 1 / 30);
     (u.get('uRes')!.value as Vector2).set(size.width, size.height);
     u.get('uTime')!.value = still ? 0 : clock.elapsedTime;
@@ -143,7 +153,7 @@ export default function Effects() {
     // A panel is glass only while its DOM is showing: the nav while not stepped away, the others once their chapter is
     // in. It eases on and off with the DOM's own fade instead of popping.
     const k = 1 - Math.exp(-dt * 6);
-    PANELS.forEach(({ sel, n, radius, narrowRadius = radius }) => {
+    panels.forEach(({ sel, n, radius, narrowRadius = radius }) => {
       const el = document.querySelector(sel);
       const r = el?.getBoundingClientRect();
       const shown = !!el && !el.classList.contains('nav--hidden') && (sel === '.nav' || !!el.closest('.is-in'))

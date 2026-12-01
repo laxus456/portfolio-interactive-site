@@ -26,6 +26,15 @@ export function lockScroll(on: boolean) {
   if (lenis) { if (on) lenis.stop(); else lenis.start(); }
 }
 export const viewportHeight = () => vh;
+export const smoothScrolling = () => lenis !== null;
+// Lenis is stepped once per frame by whichever loop gets there first (App's own, or the 3D frame before the glass panels
+// read the DOM), so the page has scrolled for this frame before the canvas draws glass over it.
+let lastTick = -1;
+export function tickScroll(t: number) {
+  if (!lenis || t <= lastTick) return;
+  lastTick = t;
+  lenis.raf(t);
+}
 
 // Chapter lengths are counted in --svh (see styles.css). Some phone browsers shrink the viewport for the on-screen keyboard,
 // and svh with it: the whole page would shrink under the reader and the scroll position would land in an earlier chapter.

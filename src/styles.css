@@ -77,8 +77,9 @@ main.shade-light::before { opacity: 0.3; }
 .copy { position: relative; max-width: min(560px, 46vw); }
 
 /* Glass tile (hero and contact copy): a thick block of glass whose rim splits light into colour, after the Apple Music
-   icon. Its left edge lines up with the nav's. CSS glass only: a WebGL panel drawn under a tile that scrolls trails it
-   by a frame and shows as a second container (see PANELS in Effects.tsx). */
+   icon. Its left edge lines up with the nav's. On touch screens CSS glass only: a WebGL panel drawn under a tile that
+   scrolls trails it by a frame and shows as a second container. With smooth (Lenis) scrolling the WebGL panel stays in
+   step and does the glass, and this CSS thins out (.gl-panels; see SCROLLING_PANELS in Effects.tsx). */
 .copy--glass {
   --pad: clamp(24px, 2.8vw, 44px);
   box-sizing: border-box; max-width: min(656px, 50vw); padding: var(--pad); border-radius: 36px;
@@ -96,6 +97,7 @@ main.shade-light::before { opacity: 0.3; }
     rgba(79, 123, 255, 0.6) 75%, rgba(255, 255, 255, 0.1) 81% 100%);
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
 }
+.gl-panels .copy--glass { background: rgba(13, 14, 18, 0.08); -webkit-backdrop-filter: blur(1.5px); backdrop-filter: blur(1.5px); border-color: rgba(255, 255, 255, 0.08); }
 .is-in .copy--glass { opacity: 1; transform: none; }
 html.is-locked .copy--glass { opacity: 0; transform: scale(0.985); }
 .copy--glass .scroll-cue { left: var(--pad); }
@@ -190,6 +192,7 @@ h2 .accent { color: var(--neon); display: block; }
   -webkit-backdrop-filter: blur(18px) saturate(1.4); backdrop-filter: blur(18px) saturate(1.4);
   opacity: 0; transform: translateY(32px) scale(0.98); transition: opacity 0.8s 0.2s var(--ease-out), transform 1.1s 0.2s var(--ease-out);
 }
+.gl-panels .contact-card { background: rgba(13, 14, 18, 0.1); -webkit-backdrop-filter: blur(1.5px); backdrop-filter: blur(1.5px); border-color: rgba(255, 255, 255, 0.1); }
 .is-in .contact-card { opacity: 1; transform: none; }
 .contact-card__title { margin: 0 0 4px; font: 500 12px/1 var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-2); }
 .field { display: grid; gap: 8px; }
