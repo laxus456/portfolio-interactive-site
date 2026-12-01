@@ -91,13 +91,20 @@ main.shade-light::before { opacity: 0.3; }
 }
 .copy--glass::before, .contact-card::before {
   content: ''; position: absolute; inset: -1px; border-radius: inherit; padding: 2px; pointer-events: none;
-  /* Colour only round the top-right and bottom-left corners (about 16% and 66% of the turn), clear glass edge elsewhere. */
-  background: conic-gradient(rgba(255, 255, 255, 0.1) 0 4%, rgba(255, 138, 61, 0.9) 10%, rgba(255, 238, 210, 0.95) 15%, rgba(91, 224, 255, 0.85) 20%,
+  /* Colour only round the top-right and bottom-left corners (about 16% and 66% of the turn), clear glass edge elsewhere.
+     The two bands travel slowly round the squircle (--rim-turn); reduced motion holds them still. */
+  background: conic-gradient(from var(--rim-turn), rgba(255, 255, 255, 0.1) 0 4%, rgba(255, 138, 61, 0.9) 10%, rgba(255, 238, 210, 0.95) 15%, rgba(91, 224, 255, 0.85) 20%,
     rgba(79, 123, 255, 0.7) 25%, rgba(255, 255, 255, 0.1) 31% 54%, rgba(255, 138, 61, 0.85) 60%, rgba(255, 238, 210, 0.9) 65%, rgba(91, 224, 255, 0.8) 70%,
     rgba(79, 123, 255, 0.6) 75%, rgba(255, 255, 255, 0.1) 81% 100%);
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
+  animation: rim-turn 16s linear infinite;
 }
-.gl-panels .copy--glass { background: rgba(13, 14, 18, 0.08); -webkit-backdrop-filter: blur(1.5px); backdrop-filter: blur(1.5px); border-color: rgba(255, 255, 255, 0.08); }
+@property --rim-turn { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+@keyframes rim-turn { to { --rim-turn: 360deg; } }
+/* Under a WebGL panel the tile is the study's plate: no CSS fill, frost, border or shadow of its own, so nothing blurs or
+   doubles the canvas glass. Only the thin colour rim stays, drawn crisp over it. */
+.gl-panels .copy--glass, .gl-panels .contact-card { background: none; -webkit-backdrop-filter: none; backdrop-filter: none; border-color: transparent; box-shadow: none; }
+.gl-panels .copy--glass > * { text-shadow: 0 1px 16px rgba(0, 0, 0, 0.4); }
 .is-in .copy--glass { opacity: 1; transform: none; }
 html.is-locked .copy--glass { opacity: 0; transform: scale(0.985); }
 .copy--glass .scroll-cue { left: var(--pad); }
@@ -192,7 +199,6 @@ h2 .accent { color: var(--neon); display: block; }
   -webkit-backdrop-filter: blur(18px) saturate(1.4); backdrop-filter: blur(18px) saturate(1.4);
   opacity: 0; transform: translateY(32px) scale(0.98); transition: opacity 0.8s 0.2s var(--ease-out), transform 1.1s 0.2s var(--ease-out);
 }
-.gl-panels .contact-card { background: rgba(13, 14, 18, 0.1); -webkit-backdrop-filter: blur(1.5px); backdrop-filter: blur(1.5px); border-color: rgba(255, 255, 255, 0.1); }
 .is-in .contact-card { opacity: 1; transform: none; }
 .contact-card__title { margin: 0 0 4px; font: 500 12px/1 var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-2); }
 .field { display: grid; gap: 8px; }
@@ -345,6 +351,7 @@ html.is-locked .copy > * { opacity: 0; transform: translateY(26px); filter: blur
   .chapter { height: calc(100 * var(--svh)) !important; }
   .chapter--contact { height: auto !important; min-height: calc(100 * var(--svh)); padding-bottom: 0; }
   .contact-card, .copy--glass { opacity: 1; transform: none; }
+  .copy--glass::before, .contact-card::before { animation: none; }
   .copy > *, .layers li, .stat__arrow, .stat__to > span { opacity: 1 !important; transform: none !important; filter: none !important; clip-path: none !important; }
   /* Keep fades and colour changes (they carry state); drop the movement. */
   .nav, .rail, .to-top { transition-property: opacity, visibility, background-color; }

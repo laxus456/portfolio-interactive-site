@@ -9,7 +9,7 @@ import { finePointer, prefersReducedMotion, smoothScrolling, tickScroll } from '
 // - four panels under DOM elements (the nav, the contact card, the two copy tiles): inside each rounded rectangle the
 //   scene is bent at the edges (refraction), split slightly by colour (dispersion) and tinted for legibility; the rim is
 //   lit from the top left and, more, from the side the pointer is on, with a fainter back-light opposite; a soft shadow
-//   falls below. The thick panels (tiles and card) also carry a spectral rim at two corners (the Apple Music icon).
+//   falls below. The tiles and card carry no spectral band here: their colour rim is the CSS one, which moves round them.
 // - the cursor lens: a glass droplet that trails the pointer on springs, magnifies and bends what is behind it,
 //   stretches along fast moves and squashes on a press (desktop mouse only, never under reduced motion).
 const FRAG = /* glsl */`
@@ -61,15 +61,20 @@ vec4 panel(vec4 color, vec2 uv, vec2 px, vec4 rect, float radius, float on, floa
   color.rgb *= 1.0 - (1.0 - smoothstep(-10.0, 46.0, ds)) * shadow * on; // soft shadow, offset down
   float d = sdRect(px, rect, radius);
   if (d > 1.0) return color;
-  vec3 g = glass(uv, px, d, sdfNormal(px, rect, radius), rect.xy + rect.zw * 0.5, rect.zw * 0.5, bevel, amount, tint, iri, 0.96);
+  // The bend's normal comes from the same box rounded by at least the bevel: a tighter corner creases along its diagonal
+  // inside the bezel, and the crease showed as a refracted line running in from the corner.
+  float nr = min(max(radius, bevel), min(rect.z, rect.w) * 0.5);
+  vec3 g = glass(uv, px, d, sdfNormal(px, rect, nr), rect.xy + rect.zw * 0.5, rect.zw * 0.5, bevel, amount, tint, iri, 0.96);
   return vec4(mix(color.rgb, g, (1.0 - smoothstep(-0.5, 0.5, d)) * on), color.a);
 }
 void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
   vec2 px = vec2(uv.x * uRes.x, (1.0 - uv.y) * uRes.y);
   // Painted in the DOM's stacking order, bottom to top: the card and tiles first, the nav (z-index 10) over them.
-  vec4 c = panel(inputColor, uv, px, uRect2, uRadius2, uOn2, 34.0, 40.0, 0.3, 0.75, 0.35);
-  c = panel(c, uv, px, uRect3, uRadius3, uOn3, 40.0, 50.0, 0.3, 0.9, 0.45);
-  c = panel(c, uv, px, uRect4, uRadius4, uOn4, 40.0, 50.0, 0.3, 0.9, 0.45);
+  // Card and tiles use the study's own tuning (refraction 1.08, edge 68: a 68px bezel bending up to 103px) and its plain
+  // rim, lit band plus hairline. The form card bends less so the fields stay calm.
+  vec4 c = panel(inputColor, uv, px, uRect2, uRadius2, uOn2, 48.0, 60.0, 0.3, 0.0, 0.45);
+  c = panel(c, uv, px, uRect3, uRadius3, uOn3, 68.0, 103.0, 0.3, 0.0, 0.55);
+  c = panel(c, uv, px, uRect4, uRadius4, uOn4, 68.0, 103.0, 0.3, 0.0, 0.55);
   c = panel(c, uv, px, uRect, uRadius, uOn, 20.0, 26.0, 0.38, 0.0, 0.0);
   if (uLensOn > 0.01) {
     float ds = sdLens(px - vec2(0.0, 8.0));
