@@ -70,11 +70,20 @@ void main() {
 }`;
 // Gas and halo light only inside [uFrom, uTo] along the tube, so scroll can scrub how much is lit.
 const RANGE = /* glsl */`
-uniform float uFrom; uniform float uTo; uniform float uLevel;
+uniform float uFrom; uniform float uTo; uniform float uLevel; uniform float uLife; uniform float uClock;
+// Live gas (the hero's tube while its chapter is on screen): the brightness breathes slowly, out of step along the tube,
+// and every few seconds a soft brighter band of current runs along it. uLife 0 is a steady tube.
+float alive() {
+  if (uLife <= 0.0) return 1.0;
+  float x = vUv.x;
+  float breath = 0.06 * sin(uClock * 1.25 + x * 9.0) + 0.03 * sin(uClock * 0.71 - x * 23.0);
+  float head = fract(uClock / 4.5) * 1.4 - 0.2, q = (x - head) / 0.05;
+  return 1.0 + uLife * (breath + 0.22 * exp(-q * q));
+}
 float lit() {
   float e = 0.006;
   // An empty range lights nothing (no stray sliver at the start of a run before its pulse arrives).
-  return step(0.0015, uTo - uFrom) * smoothstep(uFrom - e, uFrom + e, vUv.x) * (1.0 - smoothstep(uTo - e, uTo + e, vUv.x)) * uLevel;
+  return step(0.0015, uTo - uFrom) * smoothstep(uFrom - e, uFrom + e, vUv.x) * (1.0 - smoothstep(uTo - e, uTo + e, vUv.x)) * uLevel * alive();
 }`;
 const GAS_FRAG = /* glsl */`
 uniform vec3 uColor; varying vec3 vN; varying vec3 vV; varying vec2 vUv;
@@ -95,11 +104,13 @@ void main() {
 }`;
 
 const glassMat = (alpha = 1) => new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: GLASS_FRAG, transparent: true, depthWrite: false, uniforms: { uTint: { value: new THREE.Color('#cfd8ea') }, uAlpha: { value: alpha } } });
-const rangeUniforms = () => ({ uFrom: { value: 0 }, uTo: { value: 1 }, uLevel: { value: 0 } });
+const rangeUniforms = () => ({ uFrom: { value: 0 }, uTo: { value: 1 }, uLevel: { value: 0 }, uLife: { value: 0 }, uClock: { value: 0 } });
 const gasMat = (color: THREE.Color) => new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: GAS_FRAG, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uColor: { value: color.clone() }, ...rangeUniforms() } });
 const haloMat = (color: THREE.Color, strength: number) => new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: HALO_FRAG, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uColor: { value: color.clone() }, uStrength: { value: strength }, ...rangeUniforms() } });
 type RangeMat = THREE.ShaderMaterial & { uniforms: ReturnType<typeof rangeUniforms> };
 const setRange = (m: THREE.ShaderMaterial, from: number, to: number, level: number) => { const u = (m as RangeMat).uniforms; u.uFrom.value = from; u.uTo.value = to; u.uLevel.value = level; };
+
+const heroLife = { still: prefersReducedMotion(), next: 6 + Math.random() * 6, at: -1 };
 
 // ---------- intro (first visit): a glass hand charges an orb and throws it into the pipe; the light spreads from there ----------
 // Starts when the loader lifts (intro.ts), about 3.6 s, once per session. Skipped under reduced motion.
@@ -281,10 +292,17 @@ function Circuit({ radial }: { radial: number }) {
   }), []);
 
   useFrame(({ clock }) => {
-    const mono = monoFlicker(clock.elapsedTime);
+    const t = clock.elapsedTime, mono = monoFlicker(t);
+    // The hero's tube lives while the hero is on screen (after the intro, never under reduced motion): it breathes, a
+    // current runs along it (alive() in RANGE), and now and then it ticks, a quick double dip, as real neon does.
+    const life = heroLife.still || introTime() < 99 ? 0 : chapterWeight(0);
+    if (t >= heroLife.next) { heroLife.at = t; heroLife.next = t + 10 + Math.random() * 10; }
+    const k = t - heroLife.at, tick = k >= 0 && (k < 0.06 || (k > 0.11 && k < 0.17)) ? 1 - 0.15 * life : 1;
     parts.segs.forEach(s => {
-      const [from, to, lvl] = lighting(s.id, s.order), level = s.letter === undefined ? lvl : lvl * mono[s.letter];
+      const [from, to, lvl] = lighting(s.id, s.order);
+      const level = (s.letter === undefined ? lvl : lvl * mono[s.letter]) * (s.id === 'hero' ? tick : 1);
       setRange(s.gas, from, to, level * 1.5); setRange(s.halo, from, to, level); setRange(s.spill, from, to, level);
+      if (s.id === 'hero') [s.gas, s.halo, s.spill].forEach(m => { const u = (m as RangeMat).uniforms; u.uLife.value = life; u.uClock.value = t; });
     });
   });
 
