@@ -3,7 +3,7 @@ import { Effect, EffectAttribute } from 'postprocessing';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo } from 'react';
 import { Color, Uniform, Vector2, Vector3, Vector4, type Texture } from 'three';
-import { CHAPTER_TONES, bleedAt, finePointer, prefersReducedMotion, smoothScrolling, story, tickScroll } from '../scroll';
+import { CHAPTERS, CHAPTER_TONES, REVEAL_GAP, bleedAt, prefersReducedMotion, smoothScrolling, story, tickScroll } from '../scroll';
 import { createFluid } from './fluid';
 
 const linear = (hex: string) => { const c = new Color(hex); return new Vector3(c.r, c.g, c.b); };
@@ -30,6 +30,7 @@ uniform float uRadius; uniform float uRadius2; uniform float uRadius3; uniform f
 uniform float uOn; uniform float uOn2; uniform float uOn3; uniform float uOn4;
 uniform vec2 uPtr; uniform vec2 uLensC; uniform float uLensR; uniform vec2 uLensDir; uniform float uLensS; uniform float uLensOn;
 uniform sampler2D uFlow; uniform vec2 uFlowTexel; uniform float uFlowOn;
+uniform sampler2D uPaint; uniform float uPaintOn; uniform vec3 uPaintColor;
 uniform vec3 uInk; uniform vec3 uToneFrom; uniform vec3 uToneTo; uniform vec3 uToneGlow; uniform float uToneBleed;
 float hash(vec2 p) { return fract(sin(dot(vec3(p, 1.0), vec3(37.1, 61.7, 12.4))) * 3758.5453123); }
 float noise(vec2 p) {
@@ -73,6 +74,17 @@ vec3 sceneAt(vec2 uv) {
   }
   float dark = 1.0 - smoothstep(0.01, 0.2, dot(col, vec3(0.2126, 0.7152, 0.0722)));
   col += (tone - uInk) * dark;
+  // The paint swooshed behind a chapter's heading (fluid.ts dye): crisp-edged ink in the chapter's light, a lit wet lip
+  // where it is thinnest, veined like the bleed. Only on the dark, so the neon stays in front; it dries back as it fades.
+  if (uPaintOn > 0.001) {
+    vec2 pc = (uv - 0.5) * vec2(uRes.x / uRes.y, 1.0);
+    float p = texture2D(uPaint, uv).r + (fbm(pc * 9.0) - 0.5) * 0.14; // the bleed's noise roughens the edge: splattered
+    float a = smoothstep(0.1, 0.13, p);
+    float lip = a * (1.0 - smoothstep(0.13, 0.26, p));
+    float vein = 0.7 + 0.6 * fbm(pc * 22.0);
+    vec3 paint = uPaintColor * (0.17 * vein + 0.75 * lip); // a dim body keeps the heading's contrast; the lip carries the light
+    col = mix(col, max(col, paint), a * dark * uPaintOn);
+  }
   return col;
 }
 float sdRound(vec2 p, vec2 b, float r) { vec2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
@@ -156,10 +168,47 @@ class LiquidGlassPanels extends Effect {
         ['uRes', new Uniform(new Vector2(1, 1))], ['uTime', new Uniform(0)], ['uPtr', new Uniform(new Vector2(-1e4, -1e4))],
         ['uLensC', new Uniform(new Vector2())], ['uLensR', new Uniform(0)], ['uLensDir', new Uniform(new Vector2(1, 0))], ['uLensS', new Uniform(1)], ['uLensOn', new Uniform(0)],
         ['uFlow', new Uniform<Texture | null>(null)], ['uFlowTexel', new Uniform(new Vector2(1, 1))], ['uFlowOn', new Uniform(0)],
+        ['uPaint', new Uniform<Texture | null>(null)], ['uPaintOn', new Uniform(0)], ['uPaintColor', new Uniform(new Vector3())],
         ['uInk', new Uniform(TONES[0].clone())], ['uToneFrom', new Uniform(TONES[0].clone())], ['uToneTo', new Uniform(TONES[0].clone())], ['uToneGlow', new Uniform(new Vector3())], ['uToneBleed', new Uniform(0)],
         ...['', '2', '3', '4'].flatMap(n => [[`uRect${n}`, new Uniform(new Vector4())], [`uRadius${n}`, new Uniform(14)], [`uOn${n}`, new Uniform(0)]] as [string, Uniform][]),
       ]),
     });
+  }
+}
+
+// One brush stroke behind a chapter's text (its heading and the lead under it): STROKE splats along one of three authored
+// paths, thick at the start and thinning out, pushing the fluid along the stroke; then a few drops flung off the end.
+// Paths are in the text block's own space (u across it, v down it: 0 at the heading's top, 1 at the lead's bottom), and
+// each splat reads the block's place as it goes, so the stroke lands on the text wherever it is.
+const STROKE = 18, STROKE_S = 0.5;
+const PATHS: ((k: number, arc: number) => [number, number])[] = [
+  (k, arc) => [-0.06 + 1.18 * k, 0.42 - 0.38 * k - arc * 0.22 * Math.sin(k * Math.PI)], // sweep: left to right, behind the heading
+  (k, arc) => [0.06 + 0.55 * k + arc * 0.1 * Math.sin(k * Math.PI), 1.12 - 1.3 * k], // rise: from under the lead, up behind the text
+  (k, arc) => [-0.05 + 1.1 * k, 1.05 - 1.15 * k - arc * 0.12 * Math.sin(k * Math.PI)], // diagonal: lower left to upper right
+];
+type Paint = { chapter: number; t0: number; sent: number; arc: number; path: number; until: number };
+// The chapter's text block on screen: its heading and the lead under it.
+function textBlock(chapter: number) {
+  const h = document.querySelector(`#${CHAPTERS[chapter]} h2`)?.getBoundingClientRect();
+  if (!h || !h.width) return null;
+  const l = document.querySelector(`#${CHAPTERS[chapter]} .lead`)?.getBoundingClientRect();
+  const left = Math.min(h.left, l?.left ?? h.left), right = Math.max(h.right, l?.right ?? h.right);
+  return { left, top: h.top, width: right - left, height: Math.max(h.height, (l?.bottom ?? h.bottom) - h.top) };
+}
+function swoosh(fluid: ReturnType<typeof createFluid>, p: Paint, t: number) {
+  const b = textBlock(p.chapter);
+  if (!b) { p.sent = STROKE; return; }
+  const W = window.innerWidth, H = window.innerHeight;
+  const at = (k: number) => { const [u, v] = PATHS[p.path](k, p.arc); return [(b.left + u * b.width) / W, 1 - (b.top + v * b.height) / H]; };
+  const due = Math.min(STROKE, Math.floor(((t - p.t0) / STROKE_S) * STROKE) + 1);
+  for (; p.sent < due; p.sent++) {
+    const k = p.sent / (STROKE - 1), [x, y] = at(k), [nx, ny] = at(Math.min(1, k + 0.05));
+    const r = 0.0042 * (1 - 0.7 * k) + 0.0006;
+    fluid.splat(x, y, (nx - x) * 0.5 * (1 - 0.6 * k), (ny - y) * 0.5 * (1 - 0.6 * k), 1.1, r); // the push eases off: no cap on the end
+    if (p.sent === STROKE - 1) for (let d = 0; d < 4; d++) { // the drops, flung on past the end
+      const a = Math.atan2(ny - y, nx - x) + (Math.random() - 0.5) * 1.3, f = 0.05 + Math.random() * 0.09;
+      fluid.splat(x + Math.cos(a) * f, y + Math.sin(a) * f, Math.cos(a) * 0.006, Math.sin(a) * 0.006, 0.6, 0.00008 + Math.random() * 0.00016);
+    }
   }
 }
 
@@ -184,11 +233,13 @@ export default function Effects() {
   const still = useMemo(prefersReducedMotion, []);
   // The glass droplet stays off: the fluid's stir is the one cursor effect, and two read as clutter.
   const lensOk = false;
-  // The stir (fluid.ts): desktop mouse only, never under reduced motion; it sleeps once the water has settled.
-  const fluid = useMemo(() => (finePointer() && !still ? createFluid(gl) : null), [still, gl]);
+  // The fluid (fluid.ts): the pointer's stir (desktop mouse only) and the paint swooshes; never under reduced motion. It
+  // sleeps once the water has settled and the paint has dried.
+  const fluid = useMemo(() => (!still ? createFluid(gl) : null), [still, gl]);
   useEffect(() => () => fluid?.dispose(), [fluid]);
   useEffect(() => { fluid?.resize(size.width, size.height); }, [fluid, size.width, size.height]);
   const stir = useMemo(() => ({ x: 0, y: 0, dx: 0, dy: 0, moved: false, seen: false, idle: 99 }), []);
+  const paint = useMemo(() => ({ last: -1, chapter: -1, t0: 0, sent: 0, arc: 1, path: 0, until: 0, top: 0 }), []);
   const panels = useMemo(() => (smoothScrolling() ? [NAV_PANEL, ...SCROLLING_PANELS] : [NAV_PANEL]), []);
   // Pointer and lens state (CSS px). The lens follows on springs whose x and y settle at different rates, so its path
   // curves (arcs); a press squashes it and a link, button or field under the pointer swells it (the study's motion).
@@ -242,12 +293,30 @@ export default function Effects() {
 
     // The stir: this frame's pointer movement goes in as one splat; the water runs until it has settled (3 s).
     if (fluid) {
+      // First the fluid moves on (and with the page); then this frame's pushes and paint go in where things are now.
+      const t = clock.elapsedTime, awake = stir.idle < 3 || t < paint.until;
+      // The paint stays on its chapter's text: it moves as far as the text moved this frame (with the page as the chapter
+      // scrolls in, not at all once it pins). Anchored to the page instead, a fast scroll left it behind above pinned text.
+      const block = t < paint.until && paint.chapter >= 0 ? textBlock(paint.chapter) : null;
+      const shift = block ? (paint.top - block.top) / window.innerHeight : 0;
+      if (block) paint.top = block.top;
+      if (awake) fluid.step(dt, shift);
       if (stir.moved) { fluid.splat(stir.x, stir.y, stir.dx, stir.dy); stir.dx = stir.dy = 0; stir.moved = false; stir.idle = 0; } else stir.idle += dt;
-      const awake = stir.idle < 3;
-      if (awake) fluid.step(dt);
+      // The paint: scrolling down into the stack, the request, the upgrades or the agents, as the chapter's copy arrives
+      // one brush stroke sweeps behind its heading and flings a few drops off its end.
+      const st0 = story(), revealing = st0.gap > REVEAL_GAP ? st0.i + 1 : st0.i;
+      if (paint.last >= 0 && revealing > paint.last && revealing >= 1 && revealing <= 4) {
+        const path = (paint.path + 1 + Math.floor(Math.random() * (PATHS.length - 1))) % PATHS.length; // never the same twice running
+        Object.assign(paint, { chapter: revealing, t0: t, sent: 0, arc: Math.random() < 0.5 ? -1 : 1, path, until: t + 4, top: textBlock(revealing)?.top ?? 0 });
+        (u.get('uPaintColor')!.value as Vector3).copy(GLOWS[revealing]);
+      }
+      paint.last = revealing;
+      if (paint.chapter >= 0 && paint.sent < STROKE) swoosh(fluid, paint, t);
       u.get('uFlow')!.value = fluid.texture();
       (u.get('uFlowTexel')!.value as Vector2).fromArray(fluid.texel());
       u.get('uFlowOn')!.value = awake ? 1 : 0;
+      u.get('uPaint')!.value = fluid.dyeTexture();
+      u.get('uPaintOn')!.value = t < paint.until ? 1 : 0;
     }
     // Chapter tones: the dark each chapter keeps. The new one starts to bleed in as the chapter's copy arrives and is
     // complete as the hand-over ends, when the light packet reaches the chapter (into the stack: the first slab).
