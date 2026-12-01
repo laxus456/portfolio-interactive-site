@@ -490,6 +490,12 @@ function SphereGlass({ tier, buffer }: { tier: number; buffer?: THREE.Texture })
 // while the transmission pass captures the scene: the glass never refracts a second, distorted copy of it. PillLabel lays
 // an invisible button over the pill, so it is a real control; hovering it brightens the neon.
 let pillHot = false;
+// The packet's light passes into the pill as it arrives: a flare over the hand-over's last stretch (while the packet fades
+// out, see Comet) that settles early in the contact chapter. Without it the light simply vanished on arrival.
+function pillArrival() {
+  const s = story();
+  return s.i === 4 && s.gap > 0 ? smooth(0.86, 1, s.gap) : s.i === 5 ? 1 - smooth(0.02, 0.14, progress(5)) : 0;
+}
 function PillGas() {
   const gl = useThree(st => st.gl);
   const tex = useMemo(() => {
@@ -511,7 +517,7 @@ function PillGas() {
   const hot = useRef(0);
   useFrame((_, dt) => {
     hot.current += ((pillHot ? 1 : 0) - hot.current) * (1 - Math.exp(-dt * 10));
-    mat.color.setScalar(0.5 + 1.3 * chapterWeight(5) + 0.7 * hot.current);
+    mat.color.setScalar(0.55 + 1.45 * chapterWeight(5) + 1.1 * pillArrival() + 0.7 * hot.current);
   });
   return <mesh position={[PILL.center.x, PILL.center.y, PILL.center.z + PILL.size[2] / 2 + 0.02]} material={mat}><planeGeometry args={[2.3, 0.575]} /></mesh>;
 }
@@ -527,7 +533,7 @@ function PillGlow() {
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
   }, []);
   const mat = useMemo(() => new THREE.MeshBasicMaterial({ map: tex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }), [tex]);
-  useFrame(() => { mat.color.setScalar(0.4 + 1.0 * chapterWeight(5)); });
+  useFrame(() => { mat.color.setScalar(0.45 + 1.35 * chapterWeight(5) + 0.9 * pillArrival()); });
   return <mesh position={PILL.center} material={mat}><planeGeometry args={[2.3, 0.575]} /></mesh>;
 }
 
