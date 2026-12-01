@@ -151,8 +151,12 @@ function lighting(id: GasId, order: number): [number, number, number] {
   switch (id) {
     case 'hero': { const [a, b] = heroRange(); r = [a, b, dim(0)]; break; }
     case 'skills': { // fills down the stack with the beam and stays lit behind it
-      const y = SLAB_Y[0] - 1.2 * progress(1) * (SLAB_Y.length - 1);
-      r = [0, story().i > 1 ? 1 : story().i === 1 ? slabU(y - 0.62) : 0, dim(1)]; break;
+      // In the hand-over into the stack the tube fills behind the hand-over packet (Comet), never ahead of it; once the
+      // chapter starts the light leads the active slab by 0.62, eased in, so the two meet without a jump (it used to leap
+      // three units through the first slab on the chapter's first frame).
+      const s = story(), y = SLAB_Y[0] - 1.2 * progress(1) * (SLAB_Y.length - 1), py = packetY();
+      const end = s.i > 1 ? 1 : s.i === 1 ? slabU(y - 0.62 * smooth(0, 0.12, progress(1))) : s.i === 0 && py !== null ? Math.max(0, slabU(py)) : 0;
+      r = [0, end, dim(1)]; break;
     }
     case 'request': r = [0, pulseU(progress(2), requestStops), dim(2)]; break;
     case 'stubA': case 'stubB': {
@@ -334,6 +338,10 @@ function Slabs({ tier, buffer }: { tier: number; buffer?: THREE.Texture }) {
   const camera = useThree(st => st.camera);
   useFrame((_, dt) => {
     const a = progress(1) * (SLAB_Y.length - 1), k = 1 - Math.exp(-dt * 8), here = chapterWeight(1), s = story();
+    // Where the light is in the stack, in slab steps: in the hand-over it is the packet coming down (Comet), then the
+    // chapter's own beam, continuous between them, so the first slab warms as the packet reaches it.
+    const py = s.i === 0 ? packetY() : null;
+    const beam = s.i === 0 ? (py === null ? -2 : (SLAB_Y[0] - py) / 1.2) : a;
     // In the contact chapter the closing wave of light re-lights the whole stack with the rest of the circuit (peak-end).
     const wave = s.i === 5 ? clamp01(smooth(0.2, 0.85, progress(5)) * (GAS_ORDER_MAX + 1.5) - 1) : 0;
     SLAB_Y.forEach((y, i) => {
@@ -350,10 +358,11 @@ function Slabs({ tier, buffer }: { tier: number; buffer?: THREE.Texture }) {
         const show = smooth(0.4 + k * 0.06, 0.7 + k * 0.06, w);
         setLabel(`chip-${i}-${k}`, g.localToWorld(anchor.set(2.05, 0.95 - k * 0.36 + 0.25 * (1 - show), 0.15)), here * show);
       });
-      // A ring of light spreads across the slab as the beam reaches it.
+      // Each slab warms as the beam reaches it and is fully lit once the beam is through (anticipation, follow-through),
+      // and a ring of light spreads across it on that same beat.
+      const passed = s.i > 1 ? 1 : smooth(i - 0.6, i + 0.25, beam);
       const ring = rings.current[i];
-      if (ring) { ring.scale.setScalar(0.25 + 2.4 * w); (ring.material as THREE.MeshBasicMaterial).opacity = here * 2.2 * w * (1 - w); }
-      const passed = s.i > 1 ? 1 : s.i === 1 ? smooth(i - 0.2, i + 0.25, a) : 0;
+      if (ring) { ring.scale.setScalar(0.25 + 2.4 * passed); (ring.material as THREE.MeshBasicMaterial).opacity = here * 2.2 * passed * (1 - passed); }
       // The glow shells are additive and take no fog: from the contact chapter's far end pose their thin edges alias into
       // a wire cage, so they fade with distance the way the fog fades everything else.
       const far = 1 - smooth(24, 46, camera.position.distanceTo(g.position));
@@ -584,6 +593,13 @@ const spineCurve = bentPath(mainSpine, BEND);
 const handoffU = handoffs.map(([a, b]) => [uOnCurve(spineCurve, a), uOnCurve(spineCurve, b)] as const);
 const spineLen = spineCurve.getLength(), reqLen = requestCurve.getLength();
 const reqStartU = uOnCurve(spineCurve, requestCurve.getPointAt(0));
+// Height of the hand-over packet right now, or null between hand-overs. The stack's fill and its slabs follow it.
+function packetY(): number | null {
+  const s = story();
+  if (!(s.gap > 0 && s.gap < 1 && s.i < handoffU.length)) return null;
+  const [a, b] = handoffU[s.i];
+  return spineCurve.getPointAt(clamp01(a + (b - a) * smooth(0, 1, s.gap))).y;
+}
 const COMET_FRAG = /* glsl */`
 uniform vec3 uColor; uniform float uHead; uniform float uTail; uniform float uOn; uniform float uStrength;
 varying vec3 vN; varying vec3 vV; varying vec2 vUv;
@@ -631,12 +647,16 @@ function Comet() {
     }
     const p = spineCurve.getPointAt(u);
     const color = p.y < -42 && p.y > -53.9 ? COLORS.neon : COLORS.argon;
+    // Arriving, the packet fades out over its last stretch: its light passes into what it reached (the first slab, the
+    // pill). Into the request chapter it does not: there it keeps going as the request's pulse.
+    const fade = on && s.gap > 0 && s.i !== 1 ? 1 - smooth(0.86, 1, s.gap) : 1;
     [parts.coreMat, parts.haloMat].forEach(m => {
       m.uniforms.uOn.value = on ? 1 : 0; m.uniforms.uHead.value = u; m.uniforms.uColor.value.copy(color);
     });
+    parts.coreMat.uniforms.uStrength.value = 2.4 * fade; parts.haloMat.uniforms.uStrength.value = 0.45 * fade;
     // A defined, white-hot head leading the packet, aligned with the pipe.
     const h = head.current;
-    if (h) { h.visible = on; h.position.copy(p); h.quaternion.copy(quat(UP, spineCurve.getTangentAt(u))); }
+    if (h) { h.visible = on && fade > 0.01; h.position.copy(p); h.quaternion.copy(quat(UP, spineCurve.getTangentAt(u))); h.scale.setScalar(Math.max(0.01, fade)); }
   });
   return <>
     <mesh geometry={parts.core} material={parts.coreMat} renderOrder={2} />
