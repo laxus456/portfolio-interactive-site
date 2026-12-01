@@ -956,6 +956,10 @@ function World({ tier, labelEls }: { tier: number; labelEls: RefObject<(HTMLSpan
 // ?q=0|1|2 pins the quality tier (for testing on a given device); otherwise it adapts to the measured frame rate.
 const forcedTier = (() => { const q = new URLSearchParams(location.search).get('q'); return q !== null && /^[0-2]$/.test(q) ? Number(q) : null; })();
 
+// Desktops never drop below tier 1 on their own: tier 0 unmounts the bloom and the glass, and losing them mid-visit reads as
+// the page breaking. Phones may still fall to tier 0.
+const TIER_FLOOR = finePointer() ? 1 : 0;
+
 export default function Scene() {
   const [adaptive, setTier] = useState(1);
   const tier = forcedTier ?? adaptive;
@@ -969,7 +973,7 @@ export default function Scene() {
         onCreated={() => requestAnimationFrame(() => setReady(true))}>
         <color attach="background" args={['#0D0E12']} />
         <fog attach="fog" args={['#0D0E12', 16, 60]} />
-        <PerformanceMonitor flipflops={3} onIncline={() => setTier(t => Math.min(2, t + 1))} onDecline={() => setTier(t => Math.max(0, t - 1))} onFallback={() => setTier(0)} />
+        <PerformanceMonitor flipflops={3} onIncline={() => setTier(t => Math.min(2, t + 1))} onDecline={() => setTier(t => Math.max(TIER_FLOOR, t - 1))} onFallback={() => setTier(TIER_FLOOR)} />
         <World tier={tier} labelEls={labelEls} />
         {tier >= 1 && <Suspense fallback={null}><Effects /></Suspense>}
       </Canvas>
