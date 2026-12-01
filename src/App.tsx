@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import Lenis from 'lenis';
 import { person, nav, layers, upgrades, copy, contactLinks } from './content/site';
-import { startTimeline, useTimeline, scrollToLayer, scrollToChapter, scrollToY, setLenis, tickScroll, lockScroll, prefersReducedMotion, finePointer } from './scroll';
+import { startTimeline, useTimeline, scrollToLayer, scrollToChapter, scrollToY, setLenis, tickScroll, lockScroll, prefersReducedMotion, finePointer, CHAPTER_TONES } from './scroll';
 import { introSeen, startIntro, onSceneReady } from './intro';
 import type { ContactIcon } from './content/site';
 
@@ -257,7 +257,7 @@ export default function App() {
         <svg className="to-top__ring" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22.5" /></svg>
         <svg className="to-top__arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" fill="none" /></svg>
       </button>
-      <main className={tl.chapter === 0 || tl.chapter === 5 ? 'shade-light' : undefined}>{/* glass-tile chapters need little shade */}
+      <main className={tl.chapter === 0 || tl.chapter === 5 ? 'shade-light' : undefined} style={{ '--tone': CHAPTER_TONES[tl.tone] } as CSSProperties}>{/* glass-tile chapters need little shade */}
         <Chapter id="top" index={0} height={200} variant="hero" label="top-h" glass>
           <h1 id="top-h">{first} {rest.slice(0, -1).join(' ')}<br />{rest.at(-1)}</h1>
           <p className="lead">{person.role}</p>

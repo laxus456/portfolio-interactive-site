@@ -2,9 +2,14 @@ import { EffectComposer, Bloom } from '@react-three/postprocessing';
 import { Effect, EffectAttribute } from 'postprocessing';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo } from 'react';
-import { Uniform, Vector2, Vector4, type Texture } from 'three';
-import { finePointer, prefersReducedMotion, smoothScrolling, tickScroll } from '../scroll';
+import { Color, Uniform, Vector2, Vector3, Vector4, type Texture } from 'three';
+import { CHAPTER_TONES, bleedAt, finePointer, prefersReducedMotion, smoothScrolling, story, tickScroll } from '../scroll';
 import { createFluid } from './fluid';
+
+const linear = (hex: string) => { const c = new Color(hex); return new Vector3(c.r, c.g, c.b); };
+const TONES = CHAPTER_TONES.map(linear);
+// The light each chapter brings in with its bleed: argon, and neon orange for the agents.
+const GLOWS = ['#5B86FF', '#5B86FF', '#5B86FF', '#5B86FF', '#FF5A36', '#5B86FF'].map(linear);
 
 // Real liquid glass on the WebGL frame (the technique of the glass lens study), in two forms:
 // - four panels under DOM elements (the nav, the contact card, the two copy tiles): inside each rounded rectangle the
@@ -16,13 +21,35 @@ import { createFluid } from './fluid';
 //   the stir below is the one cursor effect.
 // Under both, the frame itself (sceneAt): the pointer stirs a fluid (fluid.ts) and the frame is dragged along its flow,
 // each colour a little differently, as if seen through disturbed water (nothing is painted: where the stir passes over
-// empty dark it shows nothing, over the neon it bends it).
+// empty dark it shows nothing, over the neon it bends it); and each chapter keeps its own dark, a new one
+// bleeding up from below along a noise edge as its chapter scrolls in. Only dark pixels take the tone, so the neon keeps
+// its light.
 const FRAG = /* glsl */`
 uniform vec4 uRect; uniform vec4 uRect2; uniform vec4 uRect3; uniform vec4 uRect4; uniform vec2 uRes; uniform float uTime;
 uniform float uRadius; uniform float uRadius2; uniform float uRadius3; uniform float uRadius4;
 uniform float uOn; uniform float uOn2; uniform float uOn3; uniform float uOn4;
 uniform vec2 uPtr; uniform vec2 uLensC; uniform float uLensR; uniform vec2 uLensDir; uniform float uLensS; uniform float uLensOn;
 uniform sampler2D uFlow; uniform vec2 uFlowTexel; uniform float uFlowOn;
+uniform vec3 uInk; uniform vec3 uToneFrom; uniform vec3 uToneTo; uniform vec3 uToneGlow; uniform float uToneBleed;
+float hash(vec2 p) { return fract(sin(dot(vec3(p, 1.0), vec3(37.1, 61.7, 12.4))) * 3758.5453123); }
+float noise(vec2 p) {
+  vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+// Each octave is turned (36.87 deg) as well as doubled, so the value-noise grids never line up: unturned, the bleed's
+// lit veins showed the grid as square blocks and dashes.
+float fbm(vec2 p) {
+  const mat2 R = mat2(0.8, 0.6, -0.6, 0.8);
+  float v = noise(p) * 0.5; p = R * p * 2.0;
+  v += noise(p) * 0.25; p = R * p * 2.0;
+  return v + noise(p) * 0.125;
+}
+// Signed distance (screen heights) to the bleed front: positive above it (the old tone), negative below (the new one).
+float bleedFront(vec2 uv) {
+  const float SPREAD = 0.45;
+  vec2 c = (uv - 0.5) * vec2(uRes.x / uRes.y, 1.0);
+  return uv.y - uToneBleed * (1.0 + SPREAD) + fbm(c * 9.0) * SPREAD;
+}
 vec3 sceneAt(vec2 uv) {
   vec3 col;
   if (uFlowOn > 0.001) {
@@ -31,6 +58,21 @@ vec3 sceneAt(vec2 uv) {
     if (l > 0.03) f *= 0.03 / l;
     col = vec3(texture2D(inputBuffer, uv - f * 1.25).r, texture2D(inputBuffer, uv - f).g, texture2D(inputBuffer, uv - f * 0.75).b);
   } else col = texture2D(inputBuffer, uv).rgb;
+  vec3 tone = uToneFrom;
+  if (uToneBleed > 0.0) {
+    float d = bleedFront(uv), behind = 1.0 - smoothstep(-1.5 / uRes.y, 1.5 / uRes.y, d);
+    tone = mix(uToneFrom, uToneTo, behind);
+    // Fresh ink: the new tone comes in lit by the light of the chapter it belongs to, along the front and along veins
+    // inside it, then dries down to its dark, so the bleed reads as it travels while both resting tones stay dark. The
+    // light follows d over its slope (a distance to the edge that is only true near it): deeper in, where the noise folds,
+    // it lights the folds as veins, which is the look kept here. Measured on d alone it went cloudy; on plain height,
+    // flat and too bright.
+    vec2 g = vec2(bleedFront(uv + vec2(1.5 / uRes.x, 0.0)), bleedFront(uv + vec2(0.0, 1.5 / uRes.y))) - d;
+    float dist = d / max(length(g) / 1.5 * uRes.y, 1e-3);
+    tone += uToneGlow * behind * exp(min(dist, 0.0) / 0.03) * 0.45 * (1.0 - smoothstep(0.88, 1.0, uToneBleed));
+  }
+  float dark = 1.0 - smoothstep(0.01, 0.2, dot(col, vec3(0.2126, 0.7152, 0.0722)));
+  col += (tone - uInk) * dark;
   return col;
 }
 float sdRound(vec2 p, vec2 b, float r) { vec2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
@@ -114,6 +156,7 @@ class LiquidGlassPanels extends Effect {
         ['uRes', new Uniform(new Vector2(1, 1))], ['uTime', new Uniform(0)], ['uPtr', new Uniform(new Vector2(-1e4, -1e4))],
         ['uLensC', new Uniform(new Vector2())], ['uLensR', new Uniform(0)], ['uLensDir', new Uniform(new Vector2(1, 0))], ['uLensS', new Uniform(1)], ['uLensOn', new Uniform(0)],
         ['uFlow', new Uniform<Texture | null>(null)], ['uFlowTexel', new Uniform(new Vector2(1, 1))], ['uFlowOn', new Uniform(0)],
+        ['uInk', new Uniform(TONES[0].clone())], ['uToneFrom', new Uniform(TONES[0].clone())], ['uToneTo', new Uniform(TONES[0].clone())], ['uToneGlow', new Uniform(new Vector3())], ['uToneBleed', new Uniform(0)],
         ...['', '2', '3', '4'].flatMap(n => [[`uRect${n}`, new Uniform(new Vector4())], [`uRadius${n}`, new Uniform(14)], [`uOn${n}`, new Uniform(0)]] as [string, Uniform][]),
       ]),
     });
@@ -206,6 +249,13 @@ export default function Effects() {
       (u.get('uFlowTexel')!.value as Vector2).fromArray(fluid.texel());
       u.get('uFlowOn')!.value = awake ? 1 : 0;
     }
+    // Chapter tones: the dark each chapter keeps. The new one starts to bleed in as the chapter's copy arrives and is
+    // complete as the hand-over ends, when the light packet reaches the chapter (into the stack: the first slab).
+    const st = story(), from = TONES[st.i], to = TONES[Math.min(TONES.length - 1, st.i + 1)];
+    (u.get('uToneFrom')!.value as Vector3).copy(from);
+    (u.get('uToneTo')!.value as Vector3).copy(to);
+    (u.get('uToneGlow')!.value as Vector3).copy(GLOWS[Math.min(GLOWS.length - 1, st.i + 1)]);
+    u.get('uToneBleed')!.value = st.gap > 0 && !from.equals(to) ? bleedAt(st.gap) : 0;
 
     if (!lensOk) return;
     const L = lens;

@@ -31,7 +31,11 @@ a { color: inherit; text-underline-offset: 0.2em; }
 .scene { position: fixed; inset: 0; z-index: 0; opacity: 0; transition: opacity 0.9s var(--ease-out); }
 .scene.ready { opacity: 1; }
 .scene canvas { pointer-events: none; }
-main { position: relative; z-index: 1; pointer-events: none; }
+main { position: relative; z-index: 1; pointer-events: none; --shade: #0D0E12; transition: --tone 0.9s var(--ease-out); }
+/* The copy's shade takes the chapter's own dark (--tone, set in App.tsx from CHAPTER_TONES) only while the 3D frame is
+   toned to match (.gl-glass: Effects.tsx is running); otherwise it stays ink. */
+@property --tone { syntax: '<color>'; inherits: true; initial-value: #0D0E12; }
+.gl-glass main { --shade: var(--tone); }
 main a, main button, main form { pointer-events: auto; }
 
 /* Nav: the one glass surface over the scene, the way Apple uses it. */
@@ -70,7 +74,7 @@ main a, main button, main form { pointer-events: auto; }
 /* A soft shade behind the copy so text stays readable whatever the camera shows behind it. It is fixed to the screen,
    not to each chapter, so no edge ever slides across the page between chapters; main's stacking context keeps it under
    the copy and over the scene. */
-main::before { content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none; transition: opacity 0.8s var(--ease-out); background: linear-gradient(90deg, rgba(13, 14, 18, 0.86) 0%, rgba(13, 14, 18, 0.55) 34%, rgba(13, 14, 18, 0) 60%); }
+main::before { content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none; transition: opacity 0.8s var(--ease-out); background: linear-gradient(90deg, color-mix(in srgb, var(--shade) 86%, transparent) 0%, color-mix(in srgb, var(--shade) 55%, transparent) 34%, color-mix(in srgb, var(--shade) 0%, transparent) 60%); }
 /* Hero and contact set their copy on glass tiles, which carry their own backing: the shade eases off there, so the scene
    (the contact pill's neon, the end view up the circuit) is not dimmed behind them. */
 main.shade-light::before { opacity: 0.3; }
@@ -291,7 +295,7 @@ html.is-locked .copy > * { opacity: 0; transform: translateY(26px); filter: blur
   .pin { align-items: flex-start; padding-top: 104px; }
   /* Strong enough behind the skills list (the longest copy), then a long feathered fall-off so the 3D below never sits
      under a visible band. */
-  main::before { background: linear-gradient(180deg, rgba(13, 14, 18, 0.94) 0%, rgba(13, 14, 18, 0.86) 48%, rgba(13, 14, 18, 0.55) 61%, rgba(13, 14, 18, 0.18) 71%, rgba(13, 14, 18, 0) 80%); }
+  main::before { background: linear-gradient(180deg, color-mix(in srgb, var(--shade) 94%, transparent) 0%, color-mix(in srgb, var(--shade) 86%, transparent) 48%, color-mix(in srgb, var(--shade) 55%, transparent) 61%, color-mix(in srgb, var(--shade) 18%, transparent) 71%, color-mix(in srgb, var(--shade) 0%, transparent) 80%); }
   .labels .slab-label, .labels .tech-chip { display: none; } /* the list above already names the layers and their tech */
   .pin { padding-bottom: 24px; }
   .copy { max-width: 100%; }
@@ -322,7 +326,7 @@ html.is-locked .copy > * { opacity: 0; transform: translateY(26px); filter: blur
   :root { --gutter: max(28px, env(safe-area-inset-left), env(safe-area-inset-right)); }
   .nav { top: max(10px, env(safe-area-inset-top)); height: 52px; padding-right: 4px; }
   .pin { align-items: center; padding: 70px var(--gutter) 14px; }
-  main::before { background: linear-gradient(90deg, rgba(13, 14, 18, 0.9) 0%, rgba(13, 14, 18, 0.62) 42%, rgba(13, 14, 18, 0) 66%); }
+  main::before { background: linear-gradient(90deg, color-mix(in srgb, var(--shade) 90%, transparent) 0%, color-mix(in srgb, var(--shade) 62%, transparent) 42%, color-mix(in srgb, var(--shade) 0%, transparent) 66%); }
   .copy { max-width: min(460px, 52vw); }
   .copy--glass { --pad: 20px; max-width: min(520px, 60vw); }
   h1 { font-size: clamp(2.5rem, 13svh, 4rem); }
