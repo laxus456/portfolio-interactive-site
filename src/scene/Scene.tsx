@@ -70,11 +70,20 @@ void main() {
 }`;
 // Gas and halo light only inside [uFrom, uTo] along the tube, so scroll can scrub how much is lit.
 const RANGE = /* glsl */`
-uniform float uFrom; uniform float uTo; uniform float uLevel;
+uniform float uFrom; uniform float uTo; uniform float uLevel; uniform float uLife; uniform float uClock;
+// Live gas (the hero's tube while its chapter is on screen): the brightness breathes slowly, out of step along the tube,
+// and every few seconds a soft brighter band of current runs along it. uLife 0 is a steady tube.
+float alive() {
+  if (uLife <= 0.0) return 1.0;
+  float x = vUv.x;
+  float breath = 0.06 * sin(uClock * 1.25 + x * 9.0) + 0.03 * sin(uClock * 0.71 - x * 23.0);
+  float head = fract(uClock / 4.5) * 1.4 - 0.2, q = (x - head) / 0.05;
+  return 1.0 + uLife * (breath + 0.22 * exp(-q * q));
+}
 float lit() {
   float e = 0.006;
   // An empty range lights nothing (no stray sliver at the start of a run before its pulse arrives).
-  return step(0.0015, uTo - uFrom) * smoothstep(uFrom - e, uFrom + e, vUv.x) * (1.0 - smoothstep(uTo - e, uTo + e, vUv.x)) * uLevel;
+  return step(0.0015, uTo - uFrom) * smoothstep(uFrom - e, uFrom + e, vUv.x) * (1.0 - smoothstep(uTo - e, uTo + e, vUv.x)) * uLevel * alive();
 }`;
 const GAS_FRAG = /* glsl */`
 uniform vec3 uColor; varying vec3 vN; varying vec3 vV; varying vec2 vUv;
@@ -95,11 +104,13 @@ void main() {
 }`;
 
 const glassMat = (alpha = 1) => new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: GLASS_FRAG, transparent: true, depthWrite: false, uniforms: { uTint: { value: new THREE.Color('#cfd8ea') }, uAlpha: { value: alpha } } });
-const rangeUniforms = () => ({ uFrom: { value: 0 }, uTo: { value: 1 }, uLevel: { value: 0 } });
+const rangeUniforms = () => ({ uFrom: { value: 0 }, uTo: { value: 1 }, uLevel: { value: 0 }, uLife: { value: 0 }, uClock: { value: 0 } });
 const gasMat = (color: THREE.Color) => new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: GAS_FRAG, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uColor: { value: color.clone() }, ...rangeUniforms() } });
 const haloMat = (color: THREE.Color, strength: number) => new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: HALO_FRAG, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uColor: { value: color.clone() }, uStrength: { value: strength }, ...rangeUniforms() } });
 type RangeMat = THREE.ShaderMaterial & { uniforms: ReturnType<typeof rangeUniforms> };
 const setRange = (m: THREE.ShaderMaterial, from: number, to: number, level: number) => { const u = (m as RangeMat).uniforms; u.uFrom.value = from; u.uTo.value = to; u.uLevel.value = level; };
+
+const heroLife = { still: prefersReducedMotion(), next: 6 + Math.random() * 6, at: -1 };
 
 // ---------- intro (first visit): a glass hand charges an orb and throws it into the pipe; the light spreads from there ----------
 // Starts when the loader lifts (intro.ts), about 3.6 s, once per session. Skipped under reduced motion.
@@ -151,8 +162,12 @@ function lighting(id: GasId, order: number): [number, number, number] {
   switch (id) {
     case 'hero': { const [a, b] = heroRange(); r = [a, b, dim(0)]; break; }
     case 'skills': { // fills down the stack with the beam and stays lit behind it
-      const y = SLAB_Y[0] - 1.2 * progress(1) * (SLAB_Y.length - 1);
-      r = [0, story().i > 1 ? 1 : story().i === 1 ? slabU(y - 0.62) : 0, dim(1)]; break;
+      // In the hand-over into the stack the tube fills behind the hand-over packet (Comet), never ahead of it; once the
+      // chapter starts the light leads the active slab by 0.62, eased in, so the two meet without a jump (it used to leap
+      // three units through the first slab on the chapter's first frame).
+      const s = story(), y = SLAB_Y[0] - 1.2 * progress(1) * (SLAB_Y.length - 1), py = packetY();
+      const end = s.i > 1 ? 1 : s.i === 1 ? slabU(y - 0.62 * smooth(0, 0.12, progress(1))) : s.i === 0 && py !== null ? Math.max(0, slabU(py)) : 0;
+      r = [0, end, dim(1)]; break;
     }
     case 'request': r = [0, pulseU(progress(2), requestStops), dim(2)]; break;
     case 'stubA': case 'stubB': {
@@ -277,10 +292,17 @@ function Circuit({ radial }: { radial: number }) {
   }), []);
 
   useFrame(({ clock }) => {
-    const mono = monoFlicker(clock.elapsedTime);
+    const t = clock.elapsedTime, mono = monoFlicker(t);
+    // The hero's tube lives while the hero is on screen (after the intro, never under reduced motion): it breathes, a
+    // current runs along it (alive() in RANGE), and now and then it ticks, a quick double dip, as real neon does.
+    const life = heroLife.still || introTime() < 99 ? 0 : chapterWeight(0);
+    if (t >= heroLife.next) { heroLife.at = t; heroLife.next = t + 10 + Math.random() * 10; }
+    const k = t - heroLife.at, tick = k >= 0 && (k < 0.06 || (k > 0.11 && k < 0.17)) ? 1 - 0.15 * life : 1;
     parts.segs.forEach(s => {
-      const [from, to, lvl] = lighting(s.id, s.order), level = s.letter === undefined ? lvl : lvl * mono[s.letter];
+      const [from, to, lvl] = lighting(s.id, s.order);
+      const level = (s.letter === undefined ? lvl : lvl * mono[s.letter]) * (s.id === 'hero' ? tick : 1);
       setRange(s.gas, from, to, level * 1.5); setRange(s.halo, from, to, level); setRange(s.spill, from, to, level);
+      if (s.id === 'hero') [s.gas, s.halo, s.spill].forEach(m => { const u = (m as RangeMat).uniforms; u.uLife.value = life; u.uClock.value = t; });
     });
   });
 
@@ -334,6 +356,10 @@ function Slabs({ tier, buffer }: { tier: number; buffer?: THREE.Texture }) {
   const camera = useThree(st => st.camera);
   useFrame((_, dt) => {
     const a = progress(1) * (SLAB_Y.length - 1), k = 1 - Math.exp(-dt * 8), here = chapterWeight(1), s = story();
+    // Where the light is in the stack, in slab steps: in the hand-over it is the packet coming down (Comet), then the
+    // chapter's own beam, continuous between them, so the first slab warms as the packet reaches it.
+    const py = s.i === 0 ? packetY() : null;
+    const beam = s.i === 0 ? (py === null ? -2 : (SLAB_Y[0] - py) / 1.2) : a;
     // In the contact chapter the closing wave of light re-lights the whole stack with the rest of the circuit (peak-end).
     const wave = s.i === 5 ? clamp01(smooth(0.2, 0.85, progress(5)) * (GAS_ORDER_MAX + 1.5) - 1) : 0;
     SLAB_Y.forEach((y, i) => {
@@ -350,10 +376,11 @@ function Slabs({ tier, buffer }: { tier: number; buffer?: THREE.Texture }) {
         const show = smooth(0.4 + k * 0.06, 0.7 + k * 0.06, w);
         setLabel(`chip-${i}-${k}`, g.localToWorld(anchor.set(2.05, 0.95 - k * 0.36 + 0.25 * (1 - show), 0.15)), here * show);
       });
-      // A ring of light spreads across the slab as the beam reaches it.
+      // Each slab warms as the beam reaches it and is fully lit once the beam is through (anticipation, follow-through),
+      // and a ring of light spreads across it on that same beat.
+      const passed = s.i > 1 ? 1 : smooth(i - 0.6, i + 0.25, beam);
       const ring = rings.current[i];
-      if (ring) { ring.scale.setScalar(0.25 + 2.4 * w); (ring.material as THREE.MeshBasicMaterial).opacity = here * 2.2 * w * (1 - w); }
-      const passed = s.i > 1 ? 1 : s.i === 1 ? smooth(i - 0.2, i + 0.25, a) : 0;
+      if (ring) { ring.scale.setScalar(0.25 + 2.4 * passed); (ring.material as THREE.MeshBasicMaterial).opacity = here * 2.2 * passed * (1 - passed); }
       // The glow shells are additive and take no fog: from the contact chapter's far end pose their thin edges alias into
       // a wire cage, so they fade with distance the way the fog fades everything else.
       const far = 1 - smooth(24, 46, camera.position.distanceTo(g.position));
@@ -481,6 +508,12 @@ function SphereGlass({ tier, buffer }: { tier: number; buffer?: THREE.Texture })
 // while the transmission pass captures the scene: the glass never refracts a second, distorted copy of it. PillLabel lays
 // an invisible button over the pill, so it is a real control; hovering it brightens the neon.
 let pillHot = false;
+// The packet's light passes into the pill as it arrives: a flare over the hand-over's last stretch (while the packet fades
+// out, see Comet) that settles early in the contact chapter. Without it the light simply vanished on arrival.
+function pillArrival() {
+  const s = story();
+  return s.i === 4 && s.gap > 0 ? smooth(0.86, 1, s.gap) : s.i === 5 ? 1 - smooth(0.02, 0.14, progress(5)) : 0;
+}
 function PillGas() {
   const gl = useThree(st => st.gl);
   const tex = useMemo(() => {
@@ -502,7 +535,7 @@ function PillGas() {
   const hot = useRef(0);
   useFrame((_, dt) => {
     hot.current += ((pillHot ? 1 : 0) - hot.current) * (1 - Math.exp(-dt * 10));
-    mat.color.setScalar(0.5 + 1.3 * chapterWeight(5) + 0.7 * hot.current);
+    mat.color.setScalar(0.55 + 1.45 * chapterWeight(5) + 1.1 * pillArrival() + 0.7 * hot.current);
   });
   return <mesh position={[PILL.center.x, PILL.center.y, PILL.center.z + PILL.size[2] / 2 + 0.02]} material={mat}><planeGeometry args={[2.3, 0.575]} /></mesh>;
 }
@@ -518,7 +551,7 @@ function PillGlow() {
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
   }, []);
   const mat = useMemo(() => new THREE.MeshBasicMaterial({ map: tex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }), [tex]);
-  useFrame(() => { mat.color.setScalar(0.4 + 1.0 * chapterWeight(5)); });
+  useFrame(() => { mat.color.setScalar(0.45 + 1.35 * chapterWeight(5) + 0.9 * pillArrival()); });
   return <mesh position={PILL.center} material={mat}><planeGeometry args={[2.3, 0.575]} /></mesh>;
 }
 
@@ -584,6 +617,13 @@ const spineCurve = bentPath(mainSpine, BEND);
 const handoffU = handoffs.map(([a, b]) => [uOnCurve(spineCurve, a), uOnCurve(spineCurve, b)] as const);
 const spineLen = spineCurve.getLength(), reqLen = requestCurve.getLength();
 const reqStartU = uOnCurve(spineCurve, requestCurve.getPointAt(0));
+// Height of the hand-over packet right now, or null between hand-overs. The stack's fill and its slabs follow it.
+function packetY(): number | null {
+  const s = story();
+  if (!(s.gap > 0 && s.gap < 1 && s.i < handoffU.length)) return null;
+  const [a, b] = handoffU[s.i];
+  return spineCurve.getPointAt(clamp01(a + (b - a) * smooth(0, 1, s.gap))).y;
+}
 const COMET_FRAG = /* glsl */`
 uniform vec3 uColor; uniform float uHead; uniform float uTail; uniform float uOn; uniform float uStrength;
 varying vec3 vN; varying vec3 vV; varying vec2 vUv;
@@ -631,12 +671,16 @@ function Comet() {
     }
     const p = spineCurve.getPointAt(u);
     const color = p.y < -42 && p.y > -53.9 ? COLORS.neon : COLORS.argon;
+    // Arriving, the packet fades out over its last stretch: its light passes into what it reached (the first slab, the
+    // pill). Into the request chapter it does not: there it keeps going as the request's pulse.
+    const fade = on && s.gap > 0 && s.i !== 1 ? 1 - smooth(0.86, 1, s.gap) : 1;
     [parts.coreMat, parts.haloMat].forEach(m => {
       m.uniforms.uOn.value = on ? 1 : 0; m.uniforms.uHead.value = u; m.uniforms.uColor.value.copy(color);
     });
+    parts.coreMat.uniforms.uStrength.value = 2.4 * fade; parts.haloMat.uniforms.uStrength.value = 0.45 * fade;
     // A defined, white-hot head leading the packet, aligned with the pipe.
     const h = head.current;
-    if (h) { h.visible = on; h.position.copy(p); h.quaternion.copy(quat(UP, spineCurve.getTangentAt(u))); }
+    if (h) { h.visible = on && fade > 0.01; h.position.copy(p); h.quaternion.copy(quat(UP, spineCurve.getTangentAt(u))); h.scale.setScalar(Math.max(0.01, fade)); }
   });
   return <>
     <mesh geometry={parts.core} material={parts.coreMat} renderOrder={2} />
@@ -956,6 +1000,10 @@ function World({ tier, labelEls }: { tier: number; labelEls: RefObject<(HTMLSpan
 // ?q=0|1|2 pins the quality tier (for testing on a given device); otherwise it adapts to the measured frame rate.
 const forcedTier = (() => { const q = new URLSearchParams(location.search).get('q'); return q !== null && /^[0-2]$/.test(q) ? Number(q) : null; })();
 
+// Desktops never drop below tier 1 on their own: tier 0 unmounts the bloom and the glass, and losing them mid-visit reads as
+// the page breaking. Phones may still fall to tier 0.
+const TIER_FLOOR = finePointer() ? 1 : 0;
+
 export default function Scene() {
   const [adaptive, setTier] = useState(1);
   const tier = forcedTier ?? adaptive;
@@ -969,7 +1017,7 @@ export default function Scene() {
         onCreated={() => requestAnimationFrame(() => setReady(true))}>
         <color attach="background" args={['#0D0E12']} />
         <fog attach="fog" args={['#0D0E12', 16, 60]} />
-        <PerformanceMonitor flipflops={3} onIncline={() => setTier(t => Math.min(2, t + 1))} onDecline={() => setTier(t => Math.max(0, t - 1))} onFallback={() => setTier(0)} />
+        <PerformanceMonitor flipflops={3} onIncline={() => setTier(t => Math.min(2, t + 1))} onDecline={() => setTier(t => Math.max(TIER_FLOOR, t - 1))} onFallback={() => setTier(TIER_FLOOR)} />
         <World tier={tier} labelEls={labelEls} />
         {tier >= 1 && <Suspense fallback={null}><Effects /></Suspense>}
       </Canvas>

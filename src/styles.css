@@ -31,7 +31,11 @@ a { color: inherit; text-underline-offset: 0.2em; }
 .scene { position: fixed; inset: 0; z-index: 0; opacity: 0; transition: opacity 0.9s var(--ease-out); }
 .scene.ready { opacity: 1; }
 .scene canvas { pointer-events: none; }
-main { position: relative; z-index: 1; pointer-events: none; }
+main { position: relative; z-index: 1; pointer-events: none; --shade: #0D0E12; transition: --tone 0.9s var(--ease-out); }
+/* The copy's shade takes the chapter's own dark (--tone, set in App.tsx from CHAPTER_TONES) only while the 3D frame is
+   toned to match (.gl-glass: Effects.tsx is running); otherwise it stays ink. */
+@property --tone { syntax: '<color>'; inherits: true; initial-value: #0D0E12; }
+.gl-glass main { --shade: var(--tone); }
 main a, main button, main form { pointer-events: auto; }
 
 /* Nav: the one glass surface over the scene, the way Apple uses it. */
@@ -70,15 +74,16 @@ main a, main button, main form { pointer-events: auto; }
 /* A soft shade behind the copy so text stays readable whatever the camera shows behind it. It is fixed to the screen,
    not to each chapter, so no edge ever slides across the page between chapters; main's stacking context keeps it under
    the copy and over the scene. */
-main::before { content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none; transition: opacity 0.8s var(--ease-out); background: linear-gradient(90deg, rgba(13, 14, 18, 0.86) 0%, rgba(13, 14, 18, 0.55) 34%, rgba(13, 14, 18, 0) 60%); }
+main::before { content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none; transition: opacity 0.8s var(--ease-out); background: linear-gradient(90deg, color-mix(in srgb, var(--shade) 86%, transparent) 0%, color-mix(in srgb, var(--shade) 55%, transparent) 34%, color-mix(in srgb, var(--shade) 0%, transparent) 60%); }
 /* Hero and contact set their copy on glass tiles, which carry their own backing: the shade eases off there, so the scene
    (the contact pill's neon, the end view up the circuit) is not dimmed behind them. */
 main.shade-light::before { opacity: 0.3; }
 .copy { position: relative; max-width: min(560px, 46vw); }
 
 /* Glass tile (hero and contact copy): a thick block of glass whose rim splits light into colour, after the Apple Music
-   icon. Its left edge lines up with the nav's. CSS glass only: a WebGL panel drawn under a tile that scrolls trails it
-   by a frame and shows as a second container (see PANELS in Effects.tsx). */
+   icon. Its left edge lines up with the nav's. On touch screens CSS glass only: a WebGL panel drawn under a tile that
+   scrolls trails it by a frame and shows as a second container. With smooth (Lenis) scrolling the WebGL panel stays in
+   step and does the glass, and this CSS thins out (.gl-panels; see SCROLLING_PANELS in Effects.tsx). */
 .copy--glass {
   --pad: clamp(24px, 2.8vw, 44px);
   box-sizing: border-box; max-width: min(656px, 50vw); padding: var(--pad); border-radius: 36px;
@@ -90,12 +95,20 @@ main.shade-light::before { opacity: 0.3; }
 }
 .copy--glass::before, .contact-card::before {
   content: ''; position: absolute; inset: -1px; border-radius: inherit; padding: 2px; pointer-events: none;
-  /* Colour only round the top-right and bottom-left corners (about 16% and 66% of the turn), clear glass edge elsewhere. */
-  background: conic-gradient(rgba(255, 255, 255, 0.1) 0 4%, rgba(255, 138, 61, 0.9) 10%, rgba(255, 238, 210, 0.95) 15%, rgba(91, 224, 255, 0.85) 20%,
+  /* Colour only round the top-right and bottom-left corners (about 16% and 66% of the turn), clear glass edge elsewhere.
+     The two bands travel slowly round the squircle (--rim-turn); reduced motion holds them still. */
+  background: conic-gradient(from var(--rim-turn), rgba(255, 255, 255, 0.1) 0 4%, rgba(255, 138, 61, 0.9) 10%, rgba(255, 238, 210, 0.95) 15%, rgba(91, 224, 255, 0.85) 20%,
     rgba(79, 123, 255, 0.7) 25%, rgba(255, 255, 255, 0.1) 31% 54%, rgba(255, 138, 61, 0.85) 60%, rgba(255, 238, 210, 0.9) 65%, rgba(91, 224, 255, 0.8) 70%,
     rgba(79, 123, 255, 0.6) 75%, rgba(255, 255, 255, 0.1) 81% 100%);
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
+  animation: rim-turn 16s linear infinite;
 }
+@property --rim-turn { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+@keyframes rim-turn { to { --rim-turn: 360deg; } }
+/* Under a WebGL panel the tile is the study's plate: no CSS fill, frost, border or shadow of its own, so nothing blurs or
+   doubles the canvas glass. Only the thin colour rim stays, drawn crisp over it. */
+.gl-panels .copy--glass, .gl-panels .contact-card { background: none; -webkit-backdrop-filter: none; backdrop-filter: none; border-color: transparent; box-shadow: none; }
+.gl-panels .copy--glass > * { text-shadow: 0 1px 16px rgba(0, 0, 0, 0.4); }
 .is-in .copy--glass { opacity: 1; transform: none; }
 html.is-locked .copy--glass { opacity: 0; transform: scale(0.985); }
 .copy--glass .scroll-cue { left: var(--pad); }
@@ -282,7 +295,7 @@ html.is-locked .copy > * { opacity: 0; transform: translateY(26px); filter: blur
   .pin { align-items: flex-start; padding-top: 104px; }
   /* Strong enough behind the skills list (the longest copy), then a long feathered fall-off so the 3D below never sits
      under a visible band. */
-  main::before { background: linear-gradient(180deg, rgba(13, 14, 18, 0.94) 0%, rgba(13, 14, 18, 0.86) 48%, rgba(13, 14, 18, 0.55) 61%, rgba(13, 14, 18, 0.18) 71%, rgba(13, 14, 18, 0) 80%); }
+  main::before { background: linear-gradient(180deg, color-mix(in srgb, var(--shade) 94%, transparent) 0%, color-mix(in srgb, var(--shade) 86%, transparent) 48%, color-mix(in srgb, var(--shade) 55%, transparent) 61%, color-mix(in srgb, var(--shade) 18%, transparent) 71%, color-mix(in srgb, var(--shade) 0%, transparent) 80%); }
   .labels .slab-label, .labels .tech-chip { display: none; } /* the list above already names the layers and their tech */
   .pin { padding-bottom: 24px; }
   .copy { max-width: 100%; }
@@ -313,7 +326,7 @@ html.is-locked .copy > * { opacity: 0; transform: translateY(26px); filter: blur
   :root { --gutter: max(28px, env(safe-area-inset-left), env(safe-area-inset-right)); }
   .nav { top: max(10px, env(safe-area-inset-top)); height: 52px; padding-right: 4px; }
   .pin { align-items: center; padding: 70px var(--gutter) 14px; }
-  main::before { background: linear-gradient(90deg, rgba(13, 14, 18, 0.9) 0%, rgba(13, 14, 18, 0.62) 42%, rgba(13, 14, 18, 0) 66%); }
+  main::before { background: linear-gradient(90deg, color-mix(in srgb, var(--shade) 90%, transparent) 0%, color-mix(in srgb, var(--shade) 62%, transparent) 42%, color-mix(in srgb, var(--shade) 0%, transparent) 66%); }
   .copy { max-width: min(460px, 52vw); }
   .copy--glass { --pad: 20px; max-width: min(520px, 60vw); }
   h1 { font-size: clamp(2.5rem, 13svh, 4rem); }
@@ -342,6 +355,7 @@ html.is-locked .copy > * { opacity: 0; transform: translateY(26px); filter: blur
   .chapter { height: calc(100 * var(--svh)) !important; }
   .chapter--contact { height: auto !important; min-height: calc(100 * var(--svh)); padding-bottom: 0; }
   .contact-card, .copy--glass { opacity: 1; transform: none; }
+  .copy--glass::before, .contact-card::before { animation: none; }
   .copy > *, .layers li, .stat__arrow, .stat__to > span { opacity: 1 !important; transform: none !important; filter: none !important; clip-path: none !important; }
   /* Keep fades and colour changes (they carry state); drop the movement. */
   .nav, .rail, .to-top { transition-property: opacity, visibility, background-color; }

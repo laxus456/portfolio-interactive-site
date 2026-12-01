@@ -3,6 +3,10 @@ import type Lenis from 'lenis';
 
 // Chapters are tall sections whose content stays pinned (CSS sticky) while scroll scrubs their animation.
 export const CHAPTERS = ['top', 'skills', 'request', 'upgrades', 'agents', 'contact'] as const;
+// The dark each chapter keeps (Effects.tsx tones the 3D frame, styles.css the copy's shade), by what the chapter is about:
+// ink for Jan himself (the hero, and the contact at the end, on the neon sign), deep argon navy for the work in production
+// (the stack, the request, the upgrades), ember for what he is exploring next (the agents). Dark enough for the neon.
+export const CHAPTER_TONES = ['#0D0E12', '#0B1433', '#0B1433', '#0B1433', '#1C0F0B', '#0D0E12'];
 export const LAYER_COUNT = 6;
 
 // Scroll speed, smoothed: 0 at rest, toward 1 on a fast flick. The scene uses it for a brief light boost (exaggeration).
@@ -26,6 +30,15 @@ export function lockScroll(on: boolean) {
   if (lenis) { if (on) lenis.stop(); else lenis.start(); }
 }
 export const viewportHeight = () => vh;
+export const smoothScrolling = () => lenis !== null;
+// Lenis is stepped once per frame by whichever loop gets there first (App's own, or the 3D frame before the glass panels
+// read the DOM), so the page has scrolled for this frame before the canvas draws glass over it.
+let lastTick = -1;
+export function tickScroll(t: number) {
+  if (!lenis || t <= lastTick) return;
+  lastTick = t;
+  lenis.raf(t);
+}
 
 // Chapter lengths are counted in --svh (see styles.css). Some phone browsers shrink the viewport for the on-screen keyboard,
 // and svh with it: the whole page would shrink under the reader and the scroll position would land in an earlier chapter.
@@ -71,19 +84,33 @@ export function story(y = window.scrollY): { i: number; p: number; gap: number }
   return { i: 0, p: 0, gap: 0 };
 }
 
+// How far into the hand-over to a chapter its copy arrives (inView below). The 3D frame's colour bleed starts on the same
+// beat, so the new tone and the new copy come in together (Effects.tsx).
+export const REVEAL_GAP = 0.45;
+// The bleed's progress through a hand-over: from REVEAL_GAP with its front already on screen (below 0.14 the front is
+// still under the bottom edge), quick at first so it comes in with the copy's fade, easing out to complete as the
+// hand-over ends.
+export const bleedAt = (gap: number) => {
+  if (gap <= REVEAL_GAP) return 0;
+  const t = clamp01((gap - REVEAL_GAP) / (1 - REVEAL_GAP));
+  return 0.14 + 0.86 * (1 - (1 - t) ** 2);
+};
+
 // What the HTML needs to know: the active skills layer, which chapters are on screen, whether the upgrade has seated.
-interface Snapshot { layer: number; inView: boolean[]; seated: boolean; chapter: number; pastHero: boolean }
-let snap: Snapshot = { layer: 0, inView: CHAPTERS.map((_, i) => i === 0), seated: false, chapter: 0, pastHero: false };
+interface Snapshot { layer: number; inView: boolean[]; seated: boolean; chapter: number; tone: number; pastHero: boolean }
+let snap: Snapshot = { layer: 0, inView: CHAPTERS.map((_, i) => i === 0), seated: false, chapter: 0, tone: 0, pastHero: false };
 const subs = new Set<() => void>();
 
 function update() {
   const y = window.scrollY;
   const layer = Math.round(Math.min(LAYER_COUNT - 1, Math.max(0, progress(1, y) * LAYER_COUNT - 0.5)));
-  const inView = boxes.map(b => y + vh * 0.55 >= b.top && y < b.top + b.height - vh * 0.35);
+  const inView = boxes.map(b => y + vh * (1 - REVEAL_GAP) >= b.top && y < b.top + b.height - vh * 0.35);
   const seated = progress(3, y) > 0.72;
   const s = story(y), chapter = s.gap > 0.5 ? s.i + 1 : s.i, pastHero = y > vh;
-  if (layer !== snap.layer || seated !== snap.seated || chapter !== snap.chapter || pastHero !== snap.pastHero || inView.some((v, i) => v !== snap.inView[i])) {
-    snap = { layer, inView, seated, chapter, pastHero };
+  // The copy's shade changes tone halfway through the colour bleed, in step with the 3D frame's, not with the chapter number.
+  const tone = bleedAt(s.gap) > 0.5 ? s.i + 1 : s.i;
+  if (layer !== snap.layer || seated !== snap.seated || chapter !== snap.chapter || tone !== snap.tone || pastHero !== snap.pastHero || inView.some((v, i) => v !== snap.inView[i])) {
+    snap = { layer, inView, seated, chapter, tone, pastHero };
     subs.forEach(f => f());
   }
 }
