@@ -2,8 +2,9 @@ import { EffectComposer, Bloom } from '@react-three/postprocessing';
 import { Effect, EffectAttribute } from 'postprocessing';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo } from 'react';
-import { Uniform, Vector2, Vector4 } from 'three';
+import { Uniform, Vector2, Vector4, type Texture } from 'three';
 import { finePointer, prefersReducedMotion, smoothScrolling, tickScroll } from '../scroll';
+import { createFluid } from './fluid';
 
 // Real liquid glass on the WebGL frame (the technique of the glass lens study), in two forms:
 // - four panels under DOM elements (the nav, the contact card, the two copy tiles): inside each rounded rectangle the
@@ -11,12 +12,27 @@ import { finePointer, prefersReducedMotion, smoothScrolling, tickScroll } from '
 //   lit from the top left and, more, from the side the pointer is on, with a fainter back-light opposite; a soft shadow
 //   falls below. The tiles and card carry no spectral band here: their colour rim is the CSS one, which moves round them.
 // - the cursor lens: a glass droplet that trails the pointer on springs, magnifies and bends what is behind it,
-//   stretches along fast moves and squashes on a press (desktop mouse only, never under reduced motion).
+//   stretches along fast moves and squashes on a press (desktop mouse only, never under reduced motion). Off for now:
+//   the stir below is the one cursor effect.
+// Under both, the frame itself (sceneAt): the pointer stirs a fluid (fluid.ts) and the frame is dragged along its flow,
+// each colour a little differently, as if seen through disturbed water (nothing is painted: where the stir passes over
+// empty dark it shows nothing, over the neon it bends it).
 const FRAG = /* glsl */`
 uniform vec4 uRect; uniform vec4 uRect2; uniform vec4 uRect3; uniform vec4 uRect4; uniform vec2 uRes; uniform float uTime;
 uniform float uRadius; uniform float uRadius2; uniform float uRadius3; uniform float uRadius4;
 uniform float uOn; uniform float uOn2; uniform float uOn3; uniform float uOn4;
 uniform vec2 uPtr; uniform vec2 uLensC; uniform float uLensR; uniform vec2 uLensDir; uniform float uLensS; uniform float uLensOn;
+uniform sampler2D uFlow; uniform vec2 uFlowTexel; uniform float uFlowOn;
+vec3 sceneAt(vec2 uv) {
+  vec3 col;
+  if (uFlowOn > 0.001) {
+    vec2 f = texture2D(uFlow, uv).xy * uFlowTexel * 0.05 * uFlowOn; // how far the water carried this point in a 20th of a second
+    float l = length(f);
+    if (l > 0.03) f *= 0.03 / l;
+    col = vec3(texture2D(inputBuffer, uv - f * 1.25).r, texture2D(inputBuffer, uv - f).g, texture2D(inputBuffer, uv - f * 0.75).b);
+  } else col = texture2D(inputBuffer, uv).rgb;
+  return col;
+}
 float sdRound(vec2 p, vec2 b, float r) { vec2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
 float sdRect(vec2 px, vec4 rect, float radius) { return sdRound(px - (rect.xy + rect.zw * 0.5), rect.zw * 0.5, radius); }
 // The lens: a circle stretched along its direction of travel and narrowed across it (squash and stretch).
@@ -35,7 +51,7 @@ vec3 glass(vec2 uv, vec2 px, float d, vec2 n, vec2 cpx, vec2 hs, float bevel, fl
   vec2 dUv = vec2(disp.x / uRes.x, -disp.y / uRes.y);
   vec2 c = vec2(cpx.x / uRes.x, 1.0 - cpx.y / uRes.y);
   vec2 base = c + (uv - c) * mag;
-  vec3 col = vec3(texture2D(inputBuffer, base + dUv * 1.3).r, texture2D(inputBuffer, base + dUv).g, texture2D(inputBuffer, base + dUv * 0.7).b);
+  vec3 col = vec3(sceneAt(base + dUv * 1.3).r, sceneAt(base + dUv).g, sceneAt(base + dUv * 0.7).b);
   col = mix(col, vec3(0.02, 0.025, 0.03), tint);
   // Rim light: the fixed top-left key, pulled toward the pointer; a fainter back-light on the opposite edge.
   vec2 toPtr = uPtr - cpx;
@@ -72,7 +88,8 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
   // Painted in the DOM's stacking order, bottom to top: the card and tiles first, the nav (z-index 10) over them.
   // Card and tiles use the study's own tuning (refraction 1.08, edge 68: a 68px bezel bending up to 103px) and its plain
   // rim, lit band plus hairline. The form card bends less so the fields stay calm.
-  vec4 c = panel(inputColor, uv, px, uRect2, uRadius2, uOn2, 48.0, 60.0, 0.3, 0.0, 0.45);
+  vec4 c = vec4(sceneAt(uv), inputColor.a);
+  c = panel(c, uv, px, uRect2, uRadius2, uOn2, 48.0, 60.0, 0.3, 0.0, 0.45);
   c = panel(c, uv, px, uRect3, uRadius3, uOn3, 68.0, 103.0, 0.3, 0.0, 0.55);
   c = panel(c, uv, px, uRect4, uRadius4, uOn4, 68.0, 103.0, 0.3, 0.0, 0.55);
   c = panel(c, uv, px, uRect, uRadius, uOn, 20.0, 26.0, 0.38, 0.0, 0.0);
@@ -96,6 +113,7 @@ class LiquidGlassPanels extends Effect {
       uniforms: new Map<string, Uniform>([
         ['uRes', new Uniform(new Vector2(1, 1))], ['uTime', new Uniform(0)], ['uPtr', new Uniform(new Vector2(-1e4, -1e4))],
         ['uLensC', new Uniform(new Vector2())], ['uLensR', new Uniform(0)], ['uLensDir', new Uniform(new Vector2(1, 0))], ['uLensS', new Uniform(1)], ['uLensOn', new Uniform(0)],
+        ['uFlow', new Uniform<Texture | null>(null)], ['uFlowTexel', new Uniform(new Vector2(1, 1))], ['uFlowOn', new Uniform(0)],
         ...['', '2', '3', '4'].flatMap(n => [[`uRect${n}`, new Uniform(new Vector4())], [`uRadius${n}`, new Uniform(14)], [`uOn${n}`, new Uniform(0)]] as [string, Uniform][]),
       ]),
     });
@@ -119,9 +137,15 @@ const LENS_R = 26;
 // Loaded only at quality tier 1 and up: bloom, plus the liquid glass.
 export default function Effects() {
   const glass = useMemo(() => new LiquidGlassPanels(), []);
-  const { size } = useThree();
+  const { size, gl } = useThree();
   const still = useMemo(prefersReducedMotion, []);
-  const lensOk = useMemo(() => finePointer() && !still, [still]);
+  // The glass droplet stays off: the fluid's stir is the one cursor effect, and two read as clutter.
+  const lensOk = false;
+  // The stir (fluid.ts): desktop mouse only, never under reduced motion; it sleeps once the water has settled.
+  const fluid = useMemo(() => (finePointer() && !still ? createFluid(gl) : null), [still, gl]);
+  useEffect(() => () => fluid?.dispose(), [fluid]);
+  useEffect(() => { fluid?.resize(size.width, size.height); }, [fluid, size.width, size.height]);
+  const stir = useMemo(() => ({ x: 0, y: 0, dx: 0, dy: 0, moved: false, seen: false, idle: 99 }), []);
   const panels = useMemo(() => (smoothScrolling() ? [NAV_PANEL, ...SCROLLING_PANELS] : [NAV_PANEL]), []);
   // Pointer and lens state (CSS px). The lens follows on springs whose x and y settle at different rates, so its path
   // curves (arcs); a press squashes it and a link, button or field under the pointer swells it (the study's motion).
@@ -132,6 +156,9 @@ export default function Effects() {
     const move = (e: PointerEvent) => {
       if (e.pointerType !== 'mouse') { lens.in = false; return; }
       lens.px = e.clientX; lens.py = e.clientY; lens.in = true;
+      const x = e.clientX / window.innerWidth, y = 1 - e.clientY / window.innerHeight;
+      if (stir.seen) { stir.dx += x - stir.x; stir.dy += y - stir.y; stir.moved = true; }
+      stir.x = x; stir.y = y; stir.seen = true;
       lens.hover = !!(e.target as Element | null)?.closest?.('a, button, [role="button"], label, input, textarea');
     };
     const leave = (e: PointerEvent) => { if (!e.relatedTarget) lens.in = false; };
@@ -145,7 +172,7 @@ export default function Effects() {
       window.removeEventListener('pointermove', move); document.removeEventListener('pointerout', leave);
       window.removeEventListener('pointerdown', down); window.removeEventListener('pointerup', up);
     };
-  }, [lens, panels]);
+  }, [lens, panels, stir]);
 
   useFrame(({ clock }, delta) => {
     const now = document.timeline.currentTime; // this frame's rAF time, the same value Lenis's own loop is given
@@ -169,6 +196,16 @@ export default function Effects() {
       const on = u.get(`uOn${n}`)!;
       on.value = still ? (visible ? 1 : 0) : on.value + ((visible ? 1 : 0) - on.value) * k;
     });
+
+    // The stir: this frame's pointer movement goes in as one splat; the water runs until it has settled (3 s).
+    if (fluid) {
+      if (stir.moved) { fluid.splat(stir.x, stir.y, stir.dx, stir.dy); stir.dx = stir.dy = 0; stir.moved = false; stir.idle = 0; } else stir.idle += dt;
+      const awake = stir.idle < 3;
+      if (awake) fluid.step(dt);
+      u.get('uFlow')!.value = fluid.texture();
+      (u.get('uFlowTexel')!.value as Vector2).fromArray(fluid.texel());
+      u.get('uFlowOn')!.value = awake ? 1 : 0;
+    }
 
     if (!lensOk) return;
     const L = lens;
