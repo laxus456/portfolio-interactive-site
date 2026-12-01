@@ -1,6 +1,7 @@
 /* World: a dark room with one hand-bent glass circuit the camera travels along. Copy left (top on phones),
    the 3D subject right. One light colour (argon blue); orange (neon) only for agents. Display type capped at 6rem. */
 :root {
+  --svh: 1svh; /* page-length unit; scroll.ts pins it in px and holds it while the phone keyboard is up */
   --bg: #0D0E12;
   --ink: #F1ECE4;
   --ink-2: rgba(241, 236, 228, 0.82);
@@ -158,15 +159,15 @@ h2 .accent { color: var(--neon); display: block; }
 .slab-label { display: block; font: 500 11px/1 var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink); white-space: nowrap; transition: color 0.3s; text-shadow: 0 1px 8px rgba(0, 0, 0, 0.8); }
 .slab-label[data-active='true'] { color: var(--cobalt); }
 
-/* Upgrades: the new numbers wait dimmed from the start (never "7 →" with nothing after it), and light up as they settle
-   when the new segment seats */
+/* Upgrades: the arrow and the new numbers stay hidden until the new segment seats (never "7 →" with nothing after it),
+   then arrive together */
 .stats { list-style: none; margin: 34px 0 0; padding: 0; display: grid; gap: 22px; }
 .stat__nums { display: flex; align-items: center; gap: 14px; font: 900 clamp(2.75rem, 5.2vw, 5rem)/1 var(--display); font-variant-numeric: tabular-nums; }
 .stat__from { color: rgba(241, 236, 228, 0.42); }
-.stat__arrow { width: 30px; height: 30px; color: var(--cobalt); flex: none; }
+.stat__arrow { width: 30px; height: 30px; color: var(--cobalt); flex: none; opacity: 0; transition: opacity 0.4s var(--ease-out); transition-delay: calc(var(--i) * 80ms); }
 .stat__to { display: inline-block; overflow: hidden; }
-.stat__to > span { display: inline-block; opacity: 0.26; transform: translateY(14%); transition: opacity 0.5s var(--ease-out), transform 0.6s var(--ease-out); transition-delay: calc(var(--i) * 80ms); }
-.stats.is-seated .stat__to > span { opacity: 1; transform: none; }
+.stat__to > span { display: inline-block; opacity: 0; transform: translateY(14%); transition: opacity 0.5s var(--ease-out), transform 0.6s var(--ease-out); transition-delay: calc(var(--i) * 80ms + 60ms); }
+.stats.is-seated .stat__arrow, .stats.is-seated .stat__to > span { opacity: 1; transform: none; }
 .stat__label { margin-top: 8px; font: 500 12px/1.4 var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-3); }
 
 .contact__links { list-style: none; margin: 32px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 12px; }
@@ -292,8 +293,8 @@ html.is-locked .copy > * { opacity: 0; transform: translateY(26px); filter: blur
   .stats { gap: 14px; margin-top: 22px; }
   .station3d, .slab-label { font-size: 10px; }
   .rail { display: none; }
-  .chapter--contact { height: auto; padding-bottom: 36svh; } /* room for the camera's last move onto the JBM sign, no more */
-  .chapter--contact .pin { position: relative; height: auto; min-height: 100svh; flex-direction: column; align-items: stretch; gap: 32px; padding-bottom: 72px; }
+  .chapter--contact { height: auto; padding-bottom: calc(36 * var(--svh)); } /* room for the camera's last move onto the JBM sign, no more */
+  .chapter--contact .pin { position: relative; height: auto; min-height: calc(100 * var(--svh)); flex-direction: column; align-items: stretch; gap: 32px; padding-bottom: 72px; }
   /* Phones: the form is a task surface, so its glass is frosted near-solid; the pipe glowing behind no longer blooms through the fields. */
   .contact-card { width: 100%; margin: 0; padding: 22px; background: rgba(17, 18, 23, 0.82); }
   /* Phones: the colophon is one plain line right under the form, a footnote to the card, on the dark above the sign. */
@@ -338,10 +339,10 @@ html.is-locked .copy > * { opacity: 0; transform: translateY(26px); filter: blur
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .chapter { height: 100svh !important; }
-  .chapter--contact { height: auto !important; min-height: 100svh; padding-bottom: 0; }
+  .chapter { height: calc(100 * var(--svh)) !important; }
+  .chapter--contact { height: auto !important; min-height: calc(100 * var(--svh)); padding-bottom: 0; }
   .contact-card, .copy--glass { opacity: 1; transform: none; }
-  .copy > *, .layers li, .stat__to > span { opacity: 1 !important; transform: none !important; filter: none !important; clip-path: none !important; }
+  .copy > *, .layers li, .stat__arrow, .stat__to > span { opacity: 1 !important; transform: none !important; filter: none !important; clip-path: none !important; }
   /* Keep fades and colour changes (they carry state); drop the movement. */
   .nav, .rail, .to-top { transition-property: opacity, visibility, background-color; }
   .nav--hidden, .to-top { transform: none; }

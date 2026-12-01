@@ -27,7 +27,23 @@ export function lockScroll(on: boolean) {
 }
 export const viewportHeight = () => vh;
 
+// Chapter lengths are counted in --svh (see styles.css). Some phone browsers shrink the viewport for the on-screen keyboard,
+// and svh with it: the whole page would shrink under the reader and the scroll position would land in an earlier chapter.
+// So while a form field has focus, the last measure holds. A rotation (width change) always re-measures.
+let lastWidth = 0;
+let probe: HTMLDivElement | null = null;
+const typing = () => document.activeElement?.matches('input, textarea, select') ?? false;
 function measure() {
+  if (typing() && window.innerWidth === lastWidth) return;
+  lastWidth = window.innerWidth;
+  if (!probe) {
+    probe = document.createElement('div');
+    probe.setAttribute('aria-hidden', 'true');
+    probe.style.cssText = 'position:fixed;left:0;top:0;width:0;height:100svh;visibility:hidden;pointer-events:none';
+    document.body.appendChild(probe);
+  }
+  const svh = probe.getBoundingClientRect().height / 100 || window.innerHeight / 100; // no svh support: plain viewport
+  document.documentElement.style.setProperty('--svh', `${svh}px`);
   vh = window.innerHeight;
   boxes = CHAPTERS.map(id => {
     const el = document.getElementById(id);
